@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import json
 import re
 
-from base.influxDBWriter import InfluxDBWriter
+from .influxDBWriter import InfluxDBWriter
 
 from PyDAQmx.DAQmxFunctions import *
 from PyDAQmx.DAQmxConstants import *
