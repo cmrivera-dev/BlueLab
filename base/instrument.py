@@ -210,7 +210,7 @@ class HP34401A(VISAInstrument):
 
         self.inst.write("CONF:{} {}, {}".format(mode,range,resolution))
         # Set trigger
-        self.inst.write("TRIG:SOUR:IMM")
+        self.inst.write("TRIG:SOUR IMM")
         self.inst.write("TRIG:COUN 1")
         self.init()
 
