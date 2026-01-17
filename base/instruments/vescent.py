@@ -1,0 +1,15 @@
+from ..visa import VISAInstrument
+import pyvisa as visa
+
+# Vescent Photonics (temperature controller)
+class VescentPhotonics(VISAInstrument):
+    def __init__(self, name, id=""):
+        super().__init__(name, id)
+        self.configure()
+
+    def configure(self):
+        self.inst.baud_rate = 115200
+        self.inst.data_bits = 8
+        self.inst.parity = visa.constants.Parity.none
+        self.inst.stop_bits = visa.constants.StopBits.one
+        self.inst.timeout = 10_000  # Timeout in milliseconds

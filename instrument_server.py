@@ -27,7 +27,7 @@ if platform.system() == "Windows":
     sys.coinit_flags = 2
 
 
-from base.instrument import Instrument
+from base.core import Instrument
 from base.external_control import ExternalControl
 from tqdm import tqdm
 from pathlib import Path

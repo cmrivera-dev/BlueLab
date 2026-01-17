@@ -1,0 +1,51 @@
+from ..core import Instrument
+
+import threading
+
+# Constant Datalog
+# Mock instrument to monitor independent variables in light-shift tests
+class ConstantDatalog(Instrument):
+    def create_measurement(self, measurement_name, query, refresh_rate=1, bucket="Main", conv_function=None, create_ts=False):
+        super().create_measurement(measurement_name, query, refresh_rate, bucket, conv_function, create_ts)
+        self.measurements[measurement_name]["stop_event"] = threading.Event()
+        self.measurements[measurement_name]["constant"] = 0.0
+
+    def _measurement_loop(self, measurement_name, query, refresh_rate, bucket, conv_function, create_ts=False):
+        while self.measurements[measurement_name]["is_measuring"]:
+            try:
+                if self.measurements[measurement_name].get("stop_event"):
+                    self.measurements[measurement_name]["stop_event"].wait(refresh_rate)
+
+                if self.measurements[measurement_name].get("constant"):
+                    measurement_data = self.measurements[measurement_name]["constant"]
+                else:
+                    measurement_data = 0.0
+
+                self.write_to_influxdb(measurement_name, measurement_data, None, bucket)
+            except Exception as e:
+                print("Measurement {} error: {}".format(measurement_name,e))
+
+    def write(self, query):
+        # Decompose query
+        try:
+            measurement = query.split(" ")[0]
+            value = query.split(" ")[1]
+        except Exception as e:
+            print("ConstantDatalog Error: Decomposing query.", e)
+            return
+
+        # Apply to measurement
+        if measurement in self.measurements:
+            self.measurements[measurement]["stop_event"].set()
+            self.measurements[measurement]["stop_event"].clear()
+            self.measurements[measurement]["constant"] = float(value)
+            print(f"{value} applied to '{measurement}' measurement.")
+        else:
+            print(f"'{measurement}' not found in measurements.")
+
+    def read(self, query):
+        measurement = query.replace("?","")
+        return self.measurements[measurement]["constant"]
+
+    def close(self):
+        pass
