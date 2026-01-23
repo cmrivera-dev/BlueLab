@@ -17,7 +17,7 @@ class ExternalControl():
         self.measurements = {} # Dictionary to hold the main thread
 
     def connect(self):
-        print("Starting ZMQ server...")
+        print("Starting ZMQ server at port 8085...")
         self.main_context = zmq.Context()
         self.main_socket = self.main_context.socket(zmq.REP)
 
@@ -58,12 +58,9 @@ class ExternalControl():
         while self.measurements["external_control"]["is_measuring"]:
             try:
                 message = self.main_socket.recv_string()
-                print(message)
                 instrument, command, value = json.loads(message)
 
                 result = "No reply"
-                if not "?" in command:
-                    self.main_socket.send_string("") # Mandatory reply
 
                 # Identify instrument
                 instrument_found = False
@@ -78,12 +75,9 @@ class ExternalControl():
                     if "?" in command:
                         result = str(instrument_obj.read(command))
                     else:
-                        instrument_obj.write(command+value)
+                        result = str(instrument_obj.write(command + value))
 
-
-                if "?" in command:
-                    print(result)
-                    self.main_socket.send_string(result)
+                self.main_socket.send_string(result)
 
             except zmq.Again:
                 # Timeout (RCVTIMEO): just loop and re-check the flag
