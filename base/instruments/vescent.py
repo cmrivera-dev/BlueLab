@@ -1,6 +1,7 @@
 from ..visa import VISAInstrument
 import pyvisa as visa
 
+
 # Vescent Photonics (temperature controller)
 class VescentPhotonics(VISAInstrument):
     def __init__(self, name, id=""):
@@ -13,3 +14,4 @@ class VescentPhotonics(VISAInstrument):
         self.inst.parity = visa.constants.Parity.none
         self.inst.stop_bits = visa.constants.StopBits.one
         self.inst.timeout = 10_000  # Timeout in milliseconds
+

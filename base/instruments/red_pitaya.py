@@ -6,6 +6,7 @@ import numpy as np
 import json
 import time
 
+
 # Red Pitaya
 class RedPitaya(Instrument):
     def __init__(self, name, id):
@@ -39,15 +40,15 @@ class RedPitaya(Instrument):
             print("Error closing ZMQ control: ", e)
 
     @threadsafe
-    def read(self,query):
+    def read(self, query):
         # Queries are marked with '?' to request a reply.
         # The '?' is stripped before forwarding the command to the Red Pitaya,
         # and the device response is returned.
-        query = query.replace("?","")
+        query = query.replace("?", "")
         return self.send(query)
 
     @threadsafe
-    def write(self,query):
+    def write(self, query):
         return self.send(query)
 
     def reconnect(self):
@@ -97,10 +98,17 @@ class RedPitayaDatalog(Instrument):
     # Class level attributes
     redpitaya_settings = {}
 
-    def __init__(self, ip, port, measurement="measurement1", conversion_function=None, bucket="Main"):
+    def __init__(
+        self,
+        ip,
+        port,
+        measurement="measurement1",
+        conversion_function=None,
+        bucket="Main",
+    ):
         # Variables
-        self.bucket=bucket
-        self.measurement=measurement
+        self.bucket = bucket
+        self.measurement = measurement
 
         if conversion_function == None:
             self.conversion_function = self.default_function
@@ -113,7 +121,7 @@ class RedPitayaDatalog(Instrument):
         endpoint_context = zmq.Context()
         self.endpoint_socket = endpoint_context.socket(zmq.SUB)
         self.endpoint_socket.connect(endpoint)
-        self.endpoint_socket.setsockopt_string(zmq.SUBSCRIBE, '')
+        self.endpoint_socket.setsockopt_string(zmq.SUBSCRIBE, "")
 
         self.thread = threading.Thread(target=self.receive_data)
         self.thread.daemon = True
@@ -133,8 +141,8 @@ class RedPitayaDatalog(Instrument):
 
     def process_data(self, msg):
         data = np.frombuffer(msg, dtype=np.int64)
-        value = data[0:len(data)//2] # Take first half of received elements
-        timestamp = data[len(data)//2::] # Take second half of received elements
+        value = data[0 : len(data) // 2]  # Take first half of received elements
+        timestamp = data[len(data) // 2 : :]  # Take second half of received elements
 
         converted_value = self.conversion_function(value)
 
@@ -157,3 +165,4 @@ class RedPitayaDatalog(Instrument):
 
     def close(self):
         pass
+

@@ -1,6 +1,7 @@
 from ..core import threadsafe
 from ..visa import VISAInstrument
 
+
 # Digital Multimeters (HP34401A)
 class HP34401A(VISAInstrument):
     def configure(self, mode="RES", range=10000, resolution=1e-2):
@@ -23,3 +24,4 @@ class HP34401A(VISAInstrument):
         result = self.inst.query(query)
         self.init()
         return result
+

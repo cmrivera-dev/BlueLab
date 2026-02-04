@@ -14,10 +14,10 @@ else:
     # Linux / macOS use numeric nice values
     # Lower is higher priority; -20 is highest allowed
     try:
-        p.nice(-10)   # Safe, elevated priority
+        p.nice(-10)  # Safe, elevated priority
     except PermissionError:
         # Requires root for < 0 nice values
-        p.nice(0)     # fallback: normal priority
+        p.nice(0)  # fallback: normal priority
 
 
 # ----- Set COM apartment state (Windows only) -----
@@ -32,11 +32,12 @@ from base.external_control import ExternalControl
 from tqdm import tqdm
 from pathlib import Path
 
+
 def main():
     Instrument.initialize_indluxdb(
-        str(Path(__file__).resolve().parent) + # Main file path
-        "/config.json"
-        )
+        str(Path(__file__).resolve().parent)  # Main file path
+        + "/config.json"
+    )
 
     # Instruments
     instruments = []
@@ -70,5 +71,7 @@ def main():
     for instrument in instruments_set:
         instrument.close()
 
+
 if __name__ == "__main__":
     main()
+

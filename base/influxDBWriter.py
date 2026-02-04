@@ -1,6 +1,7 @@
 from influxdb_client import InfluxDBClient, Point
 from influxdb_client.client.write_api import SYNCHRONOUS
 
+
 # InfluxDB Writer Class
 class InfluxDBWriter:
     def __init__(self, url, token, org):

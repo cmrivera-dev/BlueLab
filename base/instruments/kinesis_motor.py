@@ -2,13 +2,14 @@ from ..core import Instrument, threadsafe
 
 from pylablib.devices import Thorlabs
 
+
 # Thorlabs motor control
 # PRM1/M-Z8
 class KinesisMotor(Instrument):
     def __init__(self, name, id):
         super().__init__(name, id)
 
-        self.conversion_factor = 19197/10.0001
+        self.conversion_factor = 19197 / 10.0001
         try:
             self.motor = Thorlabs.KinesisMotor(id)
         except Exception as e:
@@ -16,11 +17,11 @@ class KinesisMotor(Instrument):
 
     @threadsafe
     def get_position(self):
-        return self.motor.get_position()/self.conversion_factor
+        return self.motor.get_position() / self.conversion_factor
 
     @threadsafe
     def set_position(self, angle):
-        self.motor.move_to(int(float(angle)*self.conversion_factor))
+        self.motor.move_to(int(float(angle) * self.conversion_factor))
 
     def read(self, query):
         if "position" in query:
@@ -32,3 +33,4 @@ class KinesisMotor(Instrument):
 
     def close(self):
         pass
+

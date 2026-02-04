@@ -3,6 +3,7 @@ from ..visa import VISAInstrument
 
 from ThorlabsPM100 import ThorlabsPM100
 
+
 # ThorlabsPM100 (Powermeter)
 class ThorlabsPM100D(VISAInstrument):
     def __init__(self, name, id=""):
@@ -10,5 +11,6 @@ class ThorlabsPM100D(VISAInstrument):
         self.inst = ThorlabsPM100(inst=self.inst)
 
     @threadsafe
-    def read(self,query):
+    def read(self, query):
         return self.inst.read
+

@@ -1,6 +1,7 @@
 from toptica.lasersdk.client import Client, NetworkConnection
 from ..core import Instrument, threadsafe
 
+
 # TOPTICA laser controllers
 class TOPTICALaser(Instrument):
     def __init__(self, name, id):
@@ -16,7 +17,7 @@ class TOPTICALaser(Instrument):
             print("TOPTICA laser error: ", e)
 
     @threadsafe
-    def read(self,query):
+    def read(self, query):
         query = query.replace("?", "")
         if "idn" in query.lower():
             query = ":product-name"
@@ -24,10 +25,11 @@ class TOPTICALaser(Instrument):
         return str(self.client.get(query))
 
     @threadsafe
-    def write(self,query):
+    def write(self, query):
         command = query.split(" ")[0]
         value = query.split(" ")[1]
-        return self.client.set(command,float(value))
+        return self.client.set(command, float(value))
 
     def close(self):
         self.client.close()
+
