@@ -14,9 +14,16 @@ class ConstantDatalog(Instrument):
         bucket="Main",
         conv_function=None,
         create_ts=False,
+        save_not_converted=False,
     ):
         super().create_measurement(
-            measurement_name, query, refresh_rate, bucket, conv_function, create_ts
+            measurement_name,
+            query,
+            refresh_rate,
+            bucket,
+            conv_function,
+            create_ts,
+            save_not_converted,
         )
         self.measurements[measurement_name]["stop_event"] = threading.Event()
         self.measurements[measurement_name]["constant"] = 0.0
@@ -29,6 +36,7 @@ class ConstantDatalog(Instrument):
         bucket,
         conv_function,
         create_ts=False,
+        save_not_converted=False,
     ):
         while self.measurements[measurement_name]["is_measuring"]:
             try:
@@ -61,7 +69,7 @@ class ConstantDatalog(Instrument):
             print(f"{value} applied to '{measurement}' measurement.")
         else:
             print(f"Adding {measurement} to measurements")
-            self.create_measurement(measurement, "")
+            self.create_measurement(measurement, "", 0.5)
 
     def read(self, query):
         measurement = query.replace("?", "")
