@@ -68,6 +68,7 @@ class Instrument(ABC):
         bucket="Main",
         conv_function=None,
         create_ts=False,
+        save_not_converted=False,
     ):
         # Define a new measurement thread with a unique name
         measurement_thread = threading.Thread(
@@ -79,6 +80,7 @@ class Instrument(ABC):
                 bucket,
                 conv_function,
                 create_ts,
+                save_not_converted,
             ),
             daemon=True,
         )
@@ -99,21 +101,31 @@ class Instrument(ABC):
         bucket,
         conv_function,
         create_ts=False,
+        save_not_converted=False,
     ):
         while self.measurements[measurement_name]["is_measuring"]:
             try:
-                measurement_data = float(self.read(query))
-                if not conv_function == None:
-                    measurement_data = conv_function(measurement_data)
-
-                if create_ts:
-                    timestamp = datetime.now().replace(tzinfo=ZoneInfo("Europe/Paris"))
-                else:
-                    timestamp = None
-
-                self.write_to_influxdb(
-                    measurement_name, measurement_data, timestamp, bucket
+                raw_value = float(self.read(query))
+                converted_value = (
+                    conv_function(raw_value) if conv_function else raw_value
                 )
+
+                timestamp = (
+                    datetime.now().replace(tzinfo=ZoneInfo("Europe/Paris"))
+                    if create_ts
+                    else None
+                )
+
+                # Always save converted value (or raw if no conversion)
+                self.write_to_influxdb(
+                    measurement_name, converted_value, timestamp, bucket
+                )
+
+                # Optionally also save the raw value (if conversion exists)
+                if save_not_converted and conv_function:
+                    self.write_to_influxdb(
+                        f"{measurement_name}_raw", raw_value, timestamp, bucket
+                    )
             except Exception as e:
                 print("Measurement {} error: {}".format(measurement_name, e))
             time.sleep(refresh_rate)
