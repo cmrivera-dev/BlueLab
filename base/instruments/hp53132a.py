@@ -4,7 +4,7 @@ from ..visa import VISAInstrument
 
 # Counter (HP53132A)
 class HP53132A(VISAInstrument):
-    def __init__(self, name, id="", gate_time=1):
+    def __init__(self, name, id="", gate_time=1.0):
         super().__init__(name, id)
         self.gate_time = gate_time  # in seconds
         self.use_external_oscillator = True
@@ -94,4 +94,3 @@ class HP53132A(VISAInstrument):
             return self.inst.read()
         else:
             return self.inst.query(query)
-
