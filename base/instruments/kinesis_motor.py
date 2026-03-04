@@ -15,21 +15,35 @@ class KinesisMotor(Instrument):
         except Exception as e:
             print("Kinesis motor error: ", e)
 
-    @threadsafe
     def get_position(self):
         return self.motor.get_position() / self.conversion_factor
 
-    @threadsafe
     def set_position(self, angle):
         self.motor.move_to(int(float(angle) * self.conversion_factor))
 
+    def get_velocity(self):
+        return str(self.motor.get_velocity_parameters())
+
+    def set_velocity(self, query):
+        min_velocity, acceleration, max_velocity, scale = [float(val) for val in query.split(" ")[1::]]
+        self.motor.setup_velocity(min_velocity, acceleration, max_velocity, scale=bool(int(scale)))
+
+    @threadsafe
     def read(self, query):
         if "position" in query:
             return self.get_position()
 
+        if "velocity" in query:
+            return self.get_velocity()
+
+    @threadsafe
     def write(self, query):
         if "position" in query:
             return self.set_position(float(query.split(" ")[-1]))
+
+
+        if "velocity" in query:
+            return self.set_velocity(query)
 
     def close(self):
         pass
