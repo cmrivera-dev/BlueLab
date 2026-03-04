@@ -1,4 +1,5 @@
 from ..visa import VISAInstrument
+from ..core import threadsafe
 import pyvisa as visa
 
 
@@ -15,3 +16,6 @@ class VescentPhotonics(VISAInstrument):
         self.inst.stop_bits = visa.constants.StopBits.one
         self.inst.timeout = 10_000  # Timeout in milliseconds
 
+    @threadsafe
+    def write(self, query):
+        return self.inst.query(query)
