@@ -48,3 +48,5 @@ class KinesisMotor(Instrument):
     def close(self):
         pass
 
+# "velocity 0.0 19121.21661007404 19196.972250938416 1" # Default
+# "velocity 0.0 1912.21661007404 1919.972250938416 1" # Slower
