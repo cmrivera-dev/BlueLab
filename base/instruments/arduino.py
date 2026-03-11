@@ -3,6 +3,7 @@ from ..core import Instrument, threadsafe
 import serial
 import time
 
+
 # Serial instrument
 class ArduinoInstrument(Instrument):
     def __init__(self, name, id, baudrate=115200, timeout=1):
@@ -22,17 +23,17 @@ class ArduinoInstrument(Instrument):
         except Exception as e:
             print("Arduino instrument error: ", e)
 
-
-    @threadsafe
-    def read(self, query):
-        query = query.replace("?","")
+    def write_read(self, query):
         self.inst.write((query + "\r\n").encode("utf-8"))
-
         return self.inst.readline().decode(errors="ignore").strip()
 
     @threadsafe
-    def write(self,query):
-        self.inst.write((query + "\r\n").encode("utf-8"))
+    def read(self, query):
+        return self.write_read(query)
+
+    @threadsafe
+    def write(self, query):
+        return self.write_read(query)
 
     def close(self):
         self.inst.close()
