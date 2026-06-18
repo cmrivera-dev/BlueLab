@@ -30,6 +30,12 @@ class KinesisMotor(Instrument):
 
     @threadsafe
     def read(self, query):
+        if "IDN?" in query:
+            return self.motor.get_stage()
+
+        if "status" in query:
+            return self.motor.get_status()
+
         if "position" in query:
             return self.get_position()
 
@@ -38,6 +44,12 @@ class KinesisMotor(Instrument):
 
     @threadsafe
     def write(self, query):
+        if "home" in query:
+            return self.motor.home()
+
+        if "stop" in query:
+            return self.motor.stop(immediate=True, timeout=1)
+
         if "position" in query:
             return self.set_position(float(query.split(" ")[-1]))
 
