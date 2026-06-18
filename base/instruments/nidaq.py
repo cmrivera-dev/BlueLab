@@ -71,6 +71,9 @@ class NIDAQ(Instrument):
             )
         self.taskHandles = taskHandles
 
+    def write(self, query):
+        return self.read(query)
+
     @threadsafe
     def read(self, name=None):
         if name is None:
