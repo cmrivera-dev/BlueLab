@@ -69,7 +69,7 @@ class ConstantDatalog(Instrument):
             print(f"{value} applied to '{measurement}' measurement.")
         else:
             print(f"Adding {measurement} to measurements")
-            self.create_measurement(measurement, "", 0.5)
+            self.create_measurement(measurement, "", 1)
 
     def read(self, query):
         measurement = query.replace("?", "")
