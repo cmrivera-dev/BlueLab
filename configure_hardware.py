@@ -12,6 +12,12 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import ClassVar
+
+from rich.text import Text
+from textual.app import App, ComposeResult
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.widgets import Button, Checkbox, Static
 
 ROOT = Path(__file__).resolve().parent
 MANIFEST = ROOT / "pixi.toml"
@@ -47,6 +53,28 @@ HARDWARE = {
     },
 }
 FEATURE_ORDER = tuple(HARDWARE)
+
+
+def hardware_label(feature: str, selected: bool) -> Text:
+    """Build a compact, unambiguous label for a hardware option."""
+    details = HARDWARE[feature]
+    label = Text()
+    label.append(
+        "[x]" if selected else "[ ]",
+        style="bold #3fb950" if selected else "#8b949e",
+    )
+    label.append(f"  {details['label']}")
+    if details.get("windows_only", False):
+        label.append("  Windows only", style="#8b949e")
+    return label
+
+
+class DriverCheckbox(Checkbox):
+    """Checkbox whose state is rendered by the explicit marker in its label."""
+
+    BUTTON_LEFT = ""
+    BUTTON_INNER = ""
+    BUTTON_RIGHT = ""
 
 
 def read_runtime_features() -> list[str]:
@@ -136,44 +164,218 @@ def sync_runtime() -> None:
     )
 
 
-def interactive_selection(current: set[str]) -> set[str] | None:
-    selected = set(current)
-    while True:
-        print("\nBlueLab hardware configuration")
-        print(
-            "Core support for InfluxDB, NumPy, ZeroMQ, and Red Pitaya is always available.\n"
+class HardwareConfigurator(App[set[str] | None]):
+    """Terminal user interface for selecting optional hardware support."""
+
+    TITLE = "BlueLab hardware configuration"
+    SUB_TITLE = "Select only the drivers required by this experiment"
+    BINDINGS: ClassVar[list[tuple[str, str, str]]] = [
+        ("up,k", "focus_previous", "Previous driver"),
+        ("down,j", "focus_next", "Next driver"),
+        ("a", "apply", "Apply"),
+        ("q", "cancel", "Cancel"),
+    ]
+    CSS = """
+    Screen {
+        min-width: 78;
+        background: #0d1117;
+        color: #c9d1d9;
+    }
+
+    #title-bar {
+        dock: top;
+        height: 1;
+        padding: 0 1;
+        background: #161b22;
+        color: #58a6ff;
+        text-style: bold;
+    }
+
+    #content {
+        height: 1fr;
+        margin: 1;
+    }
+
+    #drivers {
+        width: 3fr;
+        border: solid #30363d;
+        border-title-color: #58a6ff;
+        padding: 0 1;
+        scrollbar-color: #30363d;
+        scrollbar-color-hover: #58a6ff;
+        scrollbar-color-active: #58a6ff;
+    }
+
+    #details {
+        width: 2fr;
+        margin-left: 1;
+        border: solid #30363d;
+        border-title-color: #58a6ff;
+        padding: 0 1;
+    }
+
+    .section-title {
+        height: 1;
+        margin-top: 1;
+        color: #8b949e;
+        text-style: bold;
+    }
+
+    #core-list {
+        height: auto;
+    }
+
+    Checkbox {
+        height: 1;
+        margin: 0;
+        padding: 0 1;
+    }
+
+    Checkbox:focus {
+        background: #1f2937;
+        color: #f0f6fc;
+        text-style: bold;
+    }
+
+    .toggle--button, .toggle--button-on {
+        color: transparent;
+    }
+
+    #status {
+        height: auto;
+        margin-top: 1;
+        color: #3fb950;
+    }
+
+    #actions {
+        dock: bottom;
+        height: 1;
+        align-horizontal: center;
+        background: #161b22;
+    }
+
+    Button {
+        width: 14;
+        min-width: 0;
+        height: 1;
+        margin: 0 1;
+        border: none;
+    }
+
+    #apply {
+        background: #238636;
+        color: #ffffff;
+    }
+
+    #cancel {
+        background: #21262d;
+        color: #c9d1d9;
+    }
+    """
+
+    def __init__(self, current: set[str]) -> None:
+        super().__init__()
+        self.current = current
+
+    def compose(self) -> ComposeResult:
+        yield Static("BlueLab  /  hardware configuration", id="title-bar")
+        with Horizontal(id="content"):
+            with VerticalScroll(id="drivers"):
+                for feature in FEATURE_ORDER:
+                    details = HARDWARE[feature]
+                    windows_only = details.get("windows_only", False)
+                    yield DriverCheckbox(
+                        hardware_label(feature, feature in self.current),
+                        value=feature in self.current,
+                        id=f"feature-{feature}",
+                        disabled=windows_only and sys.platform != "win32",
+                        tooltip=details["packages"],
+                        compact=True,
+                        button_first=False,
+                    )
+            with Vertical(id="details"):
+                yield Static("Always available", classes="section-title")
+                yield Static(
+                    "• InfluxDB logging\n"
+                    "• NumPy processing\n"
+                    "• ZeroMQ control",
+                    id="core-list",
+                )
+                yield Static("Selection", classes="section-title")
+                yield Static(
+                    "Choose only the drivers used by this experiment. "
+                    "Applying installs new packages and removes packages that "
+                    "are no longer required.\n\n"
+                    "↑/↓    move\nSpace  toggle\nA      apply\nQ      cancel"
+                )
+                yield Static("No optional drivers selected.", id="status")
+        with Horizontal(id="actions"):
+            yield Button("Apply  [a]", id="apply", compact=True, flat=True)
+            yield Button("Cancel [q]", id="cancel", compact=True, flat=True)
+
+    def on_mount(self) -> None:
+        drivers = self.query_one("#drivers", VerticalScroll)
+        drivers.border_title = "Drivers"
+        self.query_one("#details", Vertical).border_title = "About"
+        first_enabled = next(
+            checkbox for checkbox in self.query(Checkbox) if not checkbox.disabled
         )
-        for index, feature in enumerate(FEATURE_ORDER, start=1):
-            details = HARDWARE[feature]
-            enabled = "x" if feature in selected else " "
-            platform_note = " [Windows only]" if details.get("windows_only") else ""
-            print(
-                f"  {index}. [{enabled}] {details['label']}{platform_note} "
-                f"({details['packages']})"
-            )
+        first_enabled.focus()
+        self.update_status()
 
-        choice = input(
-            "\nType one number and press Enter to toggle it, "
-            "[A]pply, or [Q]uit without changes: "
-        ).strip()
-        if choice.lower() == "a":
-            return expand_requirements(selected)
-        if choice.lower() == "q":
-            return None
+    def selected_features(self) -> set[str]:
+        return {
+            feature
+            for feature in FEATURE_ORDER
+            if self.query_one(f"#feature-{feature}", Checkbox).value
+        }
+
+    def update_status(self, message: str | None = None) -> None:
+        selected = self.selected_features()
+        if message is None:
+            if selected:
+                names = ", ".join(
+                    HARDWARE[feature]["label"]
+                    for feature in FEATURE_ORDER
+                    if feature in selected
+                )
+                message = f"Selected: {names}"
+            else:
+                message = "No optional drivers selected."
+        self.query_one("#status", Static).update(message)
+
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        feature = event.checkbox.id.removeprefix("feature-")
+        event.checkbox.label = hardware_label(feature, event.value)
+        if event.checkbox.id == "feature-pm100" and event.value:
+            visa = self.query_one("#feature-visa", Checkbox)
+            if not visa.value:
+                visa.value = True
+                self.update_status("VISA enabled automatically for the PM100 driver.")
+                return
+        self.update_status()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "apply":
+            self.action_apply()
+        elif event.button.id == "cancel":
+            self.action_cancel()
+
+    def action_apply(self) -> None:
+        selected = expand_requirements(self.selected_features())
         try:
-            index = int(choice) - 1
-            feature = FEATURE_ORDER[index]
-        except (ValueError, IndexError):
-            print("Type one displayed number at a time, then press Enter.")
-            continue
+            validate_selection(selected)
+        except ValueError as error:
+            self.update_status(str(error))
+            return
+        self.exit(selected)
 
-        if HARDWARE[feature].get("windows_only") and sys.platform != "win32":
-            print(f"{HARDWARE[feature]['label']} is only supported on Windows.")
-            continue
-        if feature in selected:
-            selected.remove(feature)
-        else:
-            selected.add(feature)
+    def action_cancel(self) -> None:
+        self.exit(None)
+
+
+def interactive_selection(current: set[str]) -> set[str] | None:
+    return HardwareConfigurator(current).run()
 
 
 def parse_arguments() -> argparse.Namespace:

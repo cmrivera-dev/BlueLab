@@ -12,6 +12,7 @@ influxdb-client = ">=1.40"
 numpy = ">=1.26"
 psutil = ">=5.9"
 pyzmq = ">=25"
+textual = ">=1.0"
 tqdm = ">=4.66"
 tzdata = "*"
 

@@ -43,9 +43,11 @@ pixi install
 pixi run configure
 ```
 
-The configurator lets you enable only the hardware support required by your
-experiment. Run it again at any time to add or remove drivers; Pixi synchronizes
-the runtime environment and uninstalls packages that are no longer required.
+The configurator opens a terminal interface. Use the arrow keys and Space, or
+click with the mouse, to select only the hardware support required by your
+experiment, then choose **Apply**. Run it again at any time to add or remove
+drivers; Pixi synchronizes the runtime environment and uninstalls packages that
+are no longer required.
 It changes only the `runtime` feature list in `pixi.toml`; the default core
 dependencies remain unchanged. Save (commit) the resulting `pixi.toml` when the
 hardware selection should be reproduced with a particular experiment.

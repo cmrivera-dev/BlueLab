@@ -36,9 +36,10 @@ Run the interactive configurator:
 pixi run configure
 ```
 
-Type one displayed number and press Enter to toggle that driver. Repeat this for
-each driver you want to add or remove, then type `A` and press Enter to apply the
-selection. You can run the configurator again later to change it.
+The configurator opens in the terminal. Use the arrow keys to move through the
+list and press Space to select or deselect a driver. You can also click entries
+with the mouse. Select **Apply** when the list is correct. Run the configurator
+again later to add or remove drivers.
 
 For example, enable `visa` for an HP multimeter or another instrument that uses
 SCPI commands over USB, GPIB, Ethernet, or a serial VISA resource. BlueLab keeps
