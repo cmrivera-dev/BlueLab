@@ -8,6 +8,7 @@ __pycache__/
 htmlcov/
 
 # Virtual environments
+.pixi/
 .venv/
 venv/
 env/

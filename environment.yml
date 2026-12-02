@@ -1,0 +1,15 @@
+name: bluelab
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - influxdb-client>=1.40
+  - numpy>=1.26
+  - psutil>=5.9
+  - pyserial>=3.5
+  - pyvisa>=1.14
+  - pyzmq>=25
+  - tqdm>=4.66
+  - tzdata
+  - pytest>=8
+  - ruff>=0.9

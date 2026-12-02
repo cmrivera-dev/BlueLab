@@ -1,0 +1,64 @@
+[workspace]
+name = "bluelab"
+version = "0.1.0"
+description = "Laboratory instrument server with InfluxDB logging and ZeroMQ control"
+authors = ["Carlos RIVERA <https://cmrivera.dev/>"]
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64"]
+
+[dependencies]
+python = "3.11.*"
+influxdb-client = ">=1.40"
+numpy = ">=1.26"
+psutil = ">=5.9"
+pyzmq = ">=25"
+tqdm = ">=4.66"
+tzdata = "*"
+
+[tasks]
+check = "python -m compileall -q base instrument_server.py configure_hardware.py"
+configure = "python configure_hardware.py"
+
+[feature.runtime.tasks]
+server = "python instrument_server.py"
+
+[feature.dev.dependencies]
+pytest = ">=8"
+ruff = ">=0.9"
+
+[feature.dev.tasks]
+test = "pytest"
+lint = "ruff check --isolated --select E9,F63,F7,F82 ."
+format = "ruff format --isolated ."
+
+[feature.serial.dependencies]
+pyserial = ">=3.5"
+
+[feature.visa.dependencies]
+pyvisa = ">=1.14.1"
+pyvisa-py = ">=0.7.2"
+
+[feature.nidaq]
+platforms = ["win-64"]
+
+[feature.nidaq.pypi-dependencies]
+PyDAQmx = ">=1.4.6"
+
+[feature.kinesis]
+platforms = ["win-64"]
+
+[feature.kinesis.dependencies]
+pylablib = ">=1.4.3"
+
+[feature.pm100.pypi-dependencies]
+ThorlabsPM100 = ">=1.2.2"
+
+[feature.toptica.pypi-dependencies]
+toptica-lasersdk = ">=3.3.0"
+
+[environments]
+dev = { features = ["dev"], solve-group = "default" }
+runtime = { features = ["runtime"], solve-group = "runtime" }
+# Keep optional features represented in pixi.lock without installing them for users.
+hardware-common-lock = { features = ["serial", "visa", "pm100", "toptica"], solve-group = "hardware-common" }
+hardware-windows-lock = { features = ["nidaq", "kinesis"], solve-group = "hardware-windows" }
