@@ -6,6 +6,8 @@ __pycache__/
 .ruff_cache/
 .coverage
 htmlcov/
+logs/
+*.log
 
 # Virtual environments
 .pixi/

@@ -2,10 +2,15 @@
 # SPDX-License-Identifier: MPL-2.0
 
 import json
+import logging
 import threading
+from datetime import datetime, timezone
 
 import numpy as np
 import zmq
+
+
+logger = logging.getLogger(__name__)
 
 
 class NumpyArrayEncoder(json.JSONEncoder):
@@ -19,20 +24,24 @@ class ExternalControl:
     def __init__(self, instruments):
         self.main_context = zmq.Context()
         self.main_socket = None
+        self._status_lock = threading.Lock()
+        self._state = "starting"
+        self._last_activity = None
+        self._last_error = None
 
         self.connect()
         self.instruments = instruments
         self.measurements = {}  # Dictionary to hold the main thread
 
     def connect(self):
-        print("Starting ZMQ server at port 8085...")
+        logger.info("Starting ZeroMQ server on port 8085")
 
         # Recreate only the socket; keep the context and receive loop alive.
         if self.main_socket is not None:
             try:
                 self.main_socket.close(linger=0)
             except Exception as e:
-                print(f"Error closing old socket: {e}")
+                logger.warning("Error closing old socket: %s", e)
 
         self.main_socket = self.main_context.socket(zmq.REP)
         self.main_socket.setsockopt(zmq.LINGER, 0)
@@ -43,6 +52,22 @@ class ExternalControl:
         self.main_socket.bind("tcp://*:8085")
 
         self.main_socket.setsockopt(zmq.RCVTIMEO, 100)  # 0.1 s
+        self._set_status("online")
+
+    def _set_status(self, state, error=None, activity=False):
+        with self._status_lock:
+            self._state = state
+            if activity:
+                self._last_activity = datetime.now(timezone.utc)
+            self._last_error = None if error is None else str(error)
+
+    def status_snapshot(self):
+        with self._status_lock:
+            return {
+                "state": self._state,
+                "last_activity": self._last_activity,
+                "last_error": self._last_error,
+            }
 
     def close(self):
         # Full application shutdown only.
@@ -54,13 +79,14 @@ class ExternalControl:
                 self.main_socket.close(linger=0)
                 self.main_socket = None
         except Exception as e:
-            print(f"Error closing socket: {e}")
+            logger.warning("Error closing socket: %s", e)
 
         try:
             if self.main_context is not None:
                 self.main_context.term()
         except Exception as e:
-            print(f"Error terminating context: {e}")
+            logger.warning("Error terminating context: %s", e)
+        self._set_status("stopped")
 
     def create_loop(self):
         # Define a new measurement thread with a unique name
@@ -78,13 +104,13 @@ class ExternalControl:
         measurement_thread.start()
 
     def restart_context_and_socket(self):
-        print("Restarting ZMQ context and socket...")
+        logger.warning("Restarting ZeroMQ context and socket")
 
         try:
             if self.main_socket is not None:
                 self.main_socket.close(linger=0)
         except Exception as e:
-            print(f"Error closing socket during restart: {e}")
+            logger.warning("Error closing socket during restart: %s", e)
 
         self.main_socket = None
         self.main_context = zmq.Context()
@@ -101,15 +127,19 @@ class ExternalControl:
 
             except zmq.ContextTerminated:
                 if not self.measurements["external_control"]["is_measuring"]:
-                    print("ZMQ context terminated during shutdown")
+                    logger.info("ZeroMQ context terminated during shutdown")
                     return
 
-                print("ZMQ context terminated unexpectedly")
+                logger.error("ZeroMQ context terminated unexpectedly")
+                self._set_status("offline", "ZeroMQ context terminated")
 
                 try:
                     self.restart_context_and_socket()
                 except Exception as reconnect_error:
-                    print("Error restarting ZMQ:", reconnect_error)
+                    logger.exception(
+                        "Error restarting ZeroMQ: %s",
+                        reconnect_error,
+                    )
 
                 continue
 
@@ -117,24 +147,29 @@ class ExternalControl:
                 if not self.measurements["external_control"]["is_measuring"]:
                     return
 
-                print("ZMQ receive error:", e)
+                logger.error("ZeroMQ receive error: %s", e)
+                self._set_status("offline", e)
 
                 try:
                     # Genuine socket error: recreate the socket automatically.
                     self.connect()
                 except Exception as reconnect_error:
-                    print("Error recreating ZMQ socket:", reconnect_error)
+                    logger.exception(
+                        "Error recreating ZeroMQ socket: %s",
+                        reconnect_error,
+                    )
 
                 continue
 
+            instrument_obj = None
             try:
+                self._set_status("online", activity=True)
                 instrument, command, value = json.loads(message)
 
                 result = "No reply"
 
                 # Identify instrument
                 instrument_found = False
-                instrument_obj = None
 
                 for instrument_candidate in self.instruments:
                     if instrument_candidate.name == instrument:
@@ -143,8 +178,8 @@ class ExternalControl:
                         break
 
                 if instrument_found:
-                    print(
-                        "Communication with: ",
+                    logger.info(
+                        "Communication with %s (%s)",
                         instrument_obj.name,
                         instrument_obj.id,
                     )
@@ -153,6 +188,7 @@ class ExternalControl:
                         result = str(instrument_obj.read(command))
                     else:
                         result = str(instrument_obj.write(command + value))
+                    instrument_obj.mark_online()
                 else:
                     result = (
                         f"ERROR:InstrumentNotFound: "
@@ -161,7 +197,9 @@ class ExternalControl:
 
             except Exception as e:
                 # Instrument/request errors are returned to the client.
-                print("Instrument/request error:", e)
+                logger.warning("Instrument/request error: %s", e)
+                if instrument_obj is not None:
+                    instrument_obj.mark_offline(e)
                 result = f"ERROR:{type(e).__name__}:{e}"
 
             try:
@@ -170,24 +208,30 @@ class ExternalControl:
 
             except zmq.ContextTerminated:
                 if not self.measurements["external_control"]["is_measuring"]:
-                    print("ZMQ context terminated during shutdown")
+                    logger.info("ZeroMQ context terminated during shutdown")
                     return
 
-                print("ZMQ context terminated unexpectedly while sending")
+                logger.error("ZeroMQ context terminated unexpectedly while sending")
 
                 try:
                     self.restart_context_and_socket()
                 except Exception as reconnect_error:
-                    print("Error restarting ZMQ:", reconnect_error)
+                    logger.exception(
+                        "Error restarting ZeroMQ: %s",
+                        reconnect_error,
+                    )
 
             except zmq.ZMQError as e:
                 if not self.measurements["external_control"]["is_measuring"]:
                     return
 
-                print("ZMQ send error:", e)
+                logger.error("ZeroMQ send error: %s", e)
 
                 try:
                     # Failed reply may leave REP in an invalid state.
                     self.connect()
                 except Exception as reconnect_error:
-                    print("Error recreating ZMQ socket:", reconnect_error)
+                    logger.exception(
+                        "Error recreating ZeroMQ socket: %s",
+                        reconnect_error,
+                    )

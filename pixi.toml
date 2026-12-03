@@ -17,7 +17,7 @@ tqdm = ">=4.66"
 tzdata = "*"
 
 [tasks]
-check = "python -m compileall -q base instrument_server.py configure_hardware.py"
+check = "python -m compileall -q base instrument_server.py configure_hardware.py server_tui.py"
 configure = "python configure_hardware.py"
 
 [feature.runtime.tasks]
@@ -50,6 +50,9 @@ platforms = ["win-64"]
 
 [feature.kinesis.dependencies]
 pylablib = ">=1.4.3"
+
+[feature.kinesis.pypi-dependencies]
+pyft232 = "==0.12"
 
 [feature.pm100.pypi-dependencies]
 ThorlabsPM100 = ">=1.2.2"

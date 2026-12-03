@@ -9,13 +9,24 @@ from ..visa import VISAInstrument
 class AgilentOscilloscope(VISAInstrument):
     def __init__(self, name, id):
         super().__init__(name, id)
-        self.inst.timeout = 10000  # timeout in milliseconds (10 seconds)
+        if self.inst is None:
+            return
 
+        try:
+            self.configure()
+            self.mark_online()
+        except Exception as error:
+            self.mark_offline(error)
+
+    def configure(self):
+        self.inst.timeout = 10000  # timeout in milliseconds (10 seconds)
         commands = [
             ":WAVeform:FORMat ASCii",
             ":WAVeform:POINts:MODE MAX",
         ]
-
         for command in commands:
             self.inst.write(command)
+
+    def after_reconnect(self):
+        self.configure()
 

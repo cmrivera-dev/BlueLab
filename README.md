@@ -32,7 +32,7 @@ Additional instruments can be integrated by implementing new drivers using the s
 - An accessible InfluxDB 2 server and an API token (setup guide coming soon).
 - Vendor drivers or SDKs required by the instruments you choose to use.
 
-Pixi and Mamba install the Python dependencies. They do not install the InfluxDB server, NI-VISA, NI-DAQmx, Thorlabs Kinesis, or other vendor software.
+Pixi and Mamba install the Python dependencies. They do not install the InfluxDB server, NI-VISA, NI-DAQmx, FTDI D2XX drivers, or other vendor software.
 
 ## Quick start with Pixi
 
@@ -106,6 +106,21 @@ pixi run server
 instruments themselves are still defined by the imports and instances in your
 Python server file; selecting a driver only makes its dependencies available.
 
+The server opens a compact runtime dashboard. Each registered instrument remains
+visible even when it is disconnected: green means recent successful activity,
+yellow means degraded or reconnecting, red means offline, and gray means that no
+communication has occurred yet. Use the arrow keys or `j`/`k` to move, `c` to
+check the selected connection, `r` to reconnect it, `p` to pause or resume its
+measurements, and `e` to enable or disable automatic retry. Automatic retry stops after
+five failures. `R` retries all offline instruments manually, and `q` closes the
+dashboard and shuts down the server.
+
+Runtime diagnostics are written to `logs/bluelab.log`. The file rotates at
+approximately 2 MB and keeps three backups, so an unexpected dashboard or
+worker-thread failure can be diagnosed without terminal output obscuring the
+status table. Low-level Python/native crashes are additionally written to
+`logs/bluelab-fault.log` when the interpreter can capture them.
+
 ## Quick start with Mamba
 
 Unlike the Pixi workflow, the Mamba environment installs all instrument-related Python dependencies listed in `environment.yml`, regardless of which instruments are used. Selective dependency installation through the interactive configurator is only available with Pixi.
@@ -130,8 +145,12 @@ python instrument_server.py
 3. A server script creates the instruments needed for one experiment.
 4. `ExternalControl` accepts real-time commands over ZeroMQ.
 5. Active measurements are written to InfluxDB while the server is running.
+6. The runtime dashboard reports instrument activity, connection failures, and
+   ZeroMQ requests without replacing the Python server definition.
 
 `instrument_server.py` is intentionally minimal. Add only the drivers and instrument instances required by your setup, or use it as the basis for a separate `*_server.py` in the repository root.
+A direct Python server such as `ble_server.py` remains a supported workflow and
+uses the same dashboard and status model.
 
 ## Optional instrument support
 
@@ -143,12 +162,12 @@ instrument dependencies:
 | Arduino and generic serial devices | `serial` | `pyserial` | Device-specific serial/USB driver |
 | SCPI instruments over VISA, including the HP 34401A and HP 53132A | `visa` | `pyvisa`, `pyvisa-py` | NI-VISA, Keysight IO Libraries, or another VISA backend |
 | National Instruments DAQ devices | `nidaq` | `PyDAQmx` | NI-DAQmx; Windows only |
-| Thorlabs Kinesis motors | `kinesis` | `pylablib` | Thorlabs Kinesis; Windows only |
+| Thorlabs Kinesis motors | `kinesis` | `pylablib`, `pyft232` | FTDI D2XX driver (`ftd2xx.dll`); Windows only |
 | Thorlabs PM100 power meters | `pm100` | `ThorlabsPM100`, `pyvisa` | VISA backend; selecting PM100 also enables VISA support |
 | TOPTICA laser controllers | `toptica` | `toptica-lasersdk` | Network access to the controller |
 
 Pixi installs the Python packages but not vendor software such as NI-DAQmx,
-NI-VISA, or Thorlabs Kinesis. Install those components separately before using
+NI-VISA, or FTDI D2XX drivers. Install those components separately before using
 their corresponding drivers.
 
 ## Development

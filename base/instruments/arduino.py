@@ -3,28 +3,42 @@
 
 from ..core import Instrument, threadsafe
 
+import logging
 import serial
 import time
+
+
+logger = logging.getLogger(__name__)
 
 
 # Serial instrument
 class ArduinoInstrument(Instrument):
     def __init__(self, name, id, baudrate=115200, timeout=1):
         super().__init__(name, id)
-        self.inst = serial.Serial(baudrate=baudrate, timeout=timeout)
-        self.inst.port = self.id
+        self.baudrate = baudrate
+        self.timeout = timeout
+        self.inst = None
         try:
-            self.inst.open()
-            if self.inst.is_open:
-                print(f"Connected: {self.name} ({self.id})")
-            else:
-                print("Serial port not connected")
+            self.connect()
+        except Exception as e:
+            logger.warning("Arduino instrument error: %s", e)
 
-            # Flush the input buffer:
+    def connect(self):
+        try:
+            self.inst = serial.Serial(
+                port=self.id,
+                baudrate=self.baudrate,
+                timeout=self.timeout,
+            )
+            if not self.inst.is_open:
+                raise ConnectionError(f"Serial port {self.id} did not open")
+            logger.info("Connected to %s (%s)", self.name, self.id)
             time.sleep(2)
             self.inst.read_all()
-        except Exception as e:
-            print("Arduino instrument error: ", e)
+            self.mark_online()
+        except Exception as error:
+            self.mark_offline(error)
+            raise
 
     def write_read(self, query):
         self.inst.write((query + "\r\n").encode("utf-8"))
@@ -39,4 +53,5 @@ class ArduinoInstrument(Instrument):
         return self.write_read(query)
 
     def close(self):
-        self.inst.close()
+        if self.inst is not None and self.inst.is_open:
+            self.inst.close()

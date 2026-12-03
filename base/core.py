@@ -4,12 +4,17 @@
 from .influxDBWriter import InfluxDBWriter
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
+import logging
 import re
 import json
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
+
+
+logger = logging.getLogger(__name__)
 
 
 # Thread-safe decorator
@@ -19,6 +24,21 @@ def threadsafe(method):
             return method(self, *args, **kwargs)
 
     return wrapper
+
+
+@dataclass(frozen=True)
+class InstrumentStatus:
+    """Thread-safe snapshot consumed by dashboards and remote interfaces."""
+
+    state: str
+    last_activity: datetime | None
+    last_error: str | None
+    reconnect_supported: bool
+    health_check_supported: bool
+    paused: bool
+    auto_reconnect: bool
+    reconnect_attempts: int
+    max_reconnect_attempts: int
 
 
 # Abstract instrument Base Class
@@ -57,6 +77,154 @@ class Instrument(ABC):
         self.id = id
         self.measurements = {}  # Dictionary to hold threads for each measurement
         self.lock = threading.Lock()
+        self._status_lock = threading.Lock()
+        self._state = "idle"
+        self._last_activity = None
+        self._last_error = None
+        self._pause_event = threading.Event()
+        self._pause_event.set()
+        self._user_paused = False
+        self._reconnect_active = False
+        self._auto_reconnect = True
+        self._reconnect_attempts = 0
+        self._max_reconnect_attempts = 5
+
+    def mark_online(self):
+        """Record successful communication with this instrument."""
+        with self._status_lock:
+            self._state = "online"
+            self._last_activity = datetime.now(timezone.utc)
+            self._last_error = None
+            self._reconnect_attempts = 0
+
+    def mark_degraded(self, error):
+        """Record a non-connection failure, such as conversion or logging."""
+        error_text = f"{type(error).__name__}: {error}"
+        with self._status_lock:
+            changed = self._state != "degraded" or self._last_error != error_text
+            self._state = "degraded"
+            self._last_error = error_text
+            return changed
+
+    def mark_offline(self, error):
+        """Record a failed attempt to communicate with this instrument."""
+        error_text = f"{type(error).__name__}: {error}"
+        with self._status_lock:
+            changed = self._state != "offline" or self._last_error != error_text
+            self._state = "offline"
+            self._last_error = error_text
+            return changed
+
+    def status_snapshot(self):
+        """Return an immutable view of the current runtime status."""
+        connect = getattr(self, "connect", None)
+        health_check = getattr(self, "health_check", None)
+        with self._status_lock:
+            state = self._state
+            if self._reconnect_active:
+                state = "reconnecting"
+            elif self._user_paused:
+                state = "paused"
+            return InstrumentStatus(
+                state=state,
+                last_activity=self._last_activity,
+                last_error=self._last_error,
+                reconnect_supported=callable(connect),
+                health_check_supported=callable(health_check),
+                paused=self._user_paused,
+                auto_reconnect=self._auto_reconnect,
+                reconnect_attempts=self._reconnect_attempts,
+                max_reconnect_attempts=self._max_reconnect_attempts,
+            )
+
+    def configure_reconnect(self, *, automatic=True, max_attempts=5):
+        """Configure automatic reconnect behavior for this instrument."""
+        if max_attempts < 0:
+            raise ValueError("max_attempts must be zero or greater")
+        with self._status_lock:
+            self._auto_reconnect = automatic
+            self._max_reconnect_attempts = max_attempts
+            self._reconnect_attempts = min(
+                self._reconnect_attempts,
+                max_attempts,
+            )
+
+    def set_auto_reconnect(self, enabled):
+        with self._status_lock:
+            self._auto_reconnect = bool(enabled)
+
+    def reset_reconnect_attempts(self):
+        with self._status_lock:
+            self._reconnect_attempts = 0
+
+    def pause(self):
+        """Pause this instrument's background measurement loops."""
+        with self._status_lock:
+            self._user_paused = True
+        self._pause_event.clear()
+
+    def resume(self):
+        """Resume this instrument's background measurement loops."""
+        with self._status_lock:
+            self._user_paused = False
+            reconnect_active = self._reconnect_active
+        if not reconnect_active:
+            self._pause_event.set()
+
+    def reconnect(self, *, automatic=False):
+        """Reconnect drivers that implement a public ``connect`` method."""
+        connect = getattr(self, "connect", None)
+        if not callable(connect):
+            raise NotImplementedError(
+                f"{type(self).__name__} does not provide reconnect support"
+            )
+
+        with self._status_lock:
+            if automatic and (
+                not self._auto_reconnect
+                or self._reconnect_attempts >= self._max_reconnect_attempts
+            ):
+                return False
+            self._reconnect_attempts += 1
+            reconnect_attempt = self._reconnect_attempts
+            self._reconnect_active = True
+            self._state = "reconnecting"
+            self._last_error = None
+
+        self._pause_event.clear()
+
+        try:
+            # Prevent measurement and health-check threads from using a handle
+            # while it is being closed and replaced.
+            with self.lock:
+                try:
+                    self.close()
+                except Exception as error:
+                    logger.warning(
+                        "Error closing %s before reconnect: %s",
+                        self.name,
+                        error,
+                    )
+
+                connect()
+                # Some driver connect methods mark the transport online before
+                # their device-specific configuration has been restored.
+                with self._status_lock:
+                    self._reconnect_attempts = reconnect_attempt
+                after_reconnect = getattr(self, "after_reconnect", None)
+                if callable(after_reconnect):
+                    after_reconnect()
+            self.mark_online()
+            return True
+        except Exception as error:
+            self.mark_offline(error)
+            raise
+        finally:
+            with self._status_lock:
+                self._reconnect_active = False
+                should_resume = not self._user_paused
+            if should_resume:
+                self._pause_event.set()
 
     def write_to_influxdb(self, measurement_name, value, timestamp, bucket="Main"):
         self.__class__.influxdb_client.log_data(
@@ -107,8 +275,25 @@ class Instrument(ABC):
         save_not_converted=False,
     ):
         while self.measurements[measurement_name]["is_measuring"]:
+            if not self._pause_event.wait(timeout=0.2):
+                continue
             try:
                 raw_value = float(self.read(query))
+                self.mark_online()
+            except Exception as e:
+                changed = self.mark_offline(e)
+                if changed:
+                    logger.warning(
+                        "Measurement %s communication error: %s",
+                        measurement_name,
+                        e,
+                    )
+                # A zero refresh rate is valid for successful high-throughput
+                # acquisition, but failures must never spin without delay.
+                time.sleep(max(refresh_rate, 1.0))
+                continue
+
+            try:
                 converted_value = (
                     conv_function(raw_value) if conv_function else raw_value
                 )
@@ -130,7 +315,13 @@ class Instrument(ABC):
                         f"{measurement_name}_raw", raw_value, timestamp, bucket
                     )
             except Exception as e:
-                print("Measurement {} error: {}".format(measurement_name, e))
+                changed = self.mark_degraded(e)
+                if changed:
+                    logger.warning(
+                        "Measurement %s processing or logging error: %s",
+                        measurement_name,
+                        e,
+                    )
             time.sleep(refresh_rate)
 
     def stop_measurement(self, measurement_name):

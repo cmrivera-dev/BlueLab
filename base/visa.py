@@ -1,34 +1,74 @@
 # SPDX-FileCopyrightText: 2025-2026 Carlos RIVERA <https://cmrivera.dev/>
 # SPDX-License-Identifier: MPL-2.0
 
+import logging
+
 import pyvisa as visa
 from .core import Instrument, threadsafe
+
+
+logger = logging.getLogger(__name__)
 
 
 # SCPI-based VISA instrument
 class VISAInstrument(Instrument):
     def __init__(self, name, id):
         super().__init__(name, id)
-
-        rm = visa.ResourceManager()
+        self.inst = None
+        self.rm = None
         try:
-            self.inst = rm.open_resource(self.id)
-            print(
-                "Connected: ",
-                " ".join(self.inst.query("*IDN?").split(",")[:2]),
-                " ({})".format(id),
-            )
+            self.connect()
         except Exception as e:
-            print("Visa instrument {} error: {}".format(name, e))
+            logger.warning("VISA instrument %s error: %s", name, e)
+
+    def connect(self):
+        try:
+            if self.rm is None:
+                self.rm = visa.ResourceManager()
+            self.inst = self.rm.open_resource(self.id)
+            identity = " ".join(self.inst.query("*IDN?").split(",")[:2])
+            logger.info(
+                "Connected to %s (%s)",
+                identity,
+                self.id,
+            )
+            self.mark_online()
+        except Exception as e:
+            if self.inst is not None:
+                try:
+                    self.inst.close()
+                except Exception:
+                    pass
+                self.inst = None
+            self.mark_offline(e)
+            raise
 
     @threadsafe
     def read(self, query):
+        if self.inst is None:
+            raise ConnectionError(f"{self.name} is not connected")
         return self.inst.query(query)
 
     @threadsafe
     def write(self, query):
+        if self.inst is None:
+            raise ConnectionError(f"{self.name} is not connected")
         return self.inst.write(query)
 
+    @threadsafe
+    def health_check(self):
+        """Use the standard SCPI identity query as a safe liveness check."""
+        if self.inst is None:
+            raise ConnectionError(f"{self.name} is not connected")
+        identity = self.inst.query("*IDN?").strip()
+        self.mark_online()
+        return identity
+
     def close(self):
-        self.inst.close()
+        if self.inst is not None:
+            self.inst.close()
+            self.inst = None
+        # Do not close the ResourceManager here. PyVISA may share its manager
+        # session across instruments, which would invalidate unrelated devices
+        # during a single-instrument reconnect. The process owns its lifetime.
 

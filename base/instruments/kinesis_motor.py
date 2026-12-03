@@ -3,7 +3,11 @@
 
 from ..core import Instrument, threadsafe
 
+import logging
 from pylablib.devices import Thorlabs
+
+
+logger = logging.getLogger(__name__)
 
 
 # Thorlabs motor control
@@ -13,10 +17,27 @@ class KinesisMotor(Instrument):
         super().__init__(name, id)
 
         self.conversion_factor = 19197 / 10.0001
+        self.motor = None
         try:
-            self.motor = Thorlabs.KinesisMotor(id)
+            self.connect()
         except Exception as e:
-            print("Kinesis motor error: ", e)
+            logger.warning("Kinesis motor error: %s", e)
+
+    def connect(self):
+        try:
+            self.motor = Thorlabs.KinesisMotor(self.id)
+            self.mark_online()
+        except Exception as error:
+            self.mark_offline(error)
+            raise
+
+    @threadsafe
+    def health_check(self):
+        if self.motor is None:
+            raise ConnectionError(f"{self.name} is not connected")
+        status = self.motor.get_status()
+        self.mark_online()
+        return status
 
     def get_position(self):
         return self.motor.get_position() / self.conversion_factor
@@ -61,7 +82,9 @@ class KinesisMotor(Instrument):
             return self.set_velocity(query)
 
     def close(self):
-        pass
+        if self.motor is not None:
+            self.motor.close()
+            self.motor = None
 
 # "velocity 0.0 19121.21661007404 19196.972250938416 1" # Default
 # "velocity 0.0 1912.21661007404 1919.972250938416 1" # Slower

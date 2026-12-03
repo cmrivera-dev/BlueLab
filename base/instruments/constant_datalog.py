@@ -3,7 +3,11 @@
 
 from ..core import Instrument
 
+import logging
 import threading
+
+
+logger = logging.getLogger(__name__)
 
 
 # Constant Datalog
@@ -42,6 +46,8 @@ class ConstantDatalog(Instrument):
         save_not_converted=False,
     ):
         while self.measurements[measurement_name]["is_measuring"]:
+            if not self._pause_event.wait(timeout=0.2):
+                continue
             try:
                 if self.measurements[measurement_name].get("stop_event"):
                     self.measurements[measurement_name]["stop_event"].wait(refresh_rate)
@@ -53,7 +59,7 @@ class ConstantDatalog(Instrument):
 
                 self.write_to_influxdb(measurement_name, measurement_data, None, bucket)
             except Exception as e:
-                print("Measurement {} error: {}".format(measurement_name, e))
+                logger.warning("Measurement %s error: %s", measurement_name, e)
 
     def write(self, query):
         # Decompose query
@@ -61,7 +67,7 @@ class ConstantDatalog(Instrument):
             measurement = query.split(" ")[0]
             value = query.split(" ")[1]
         except Exception as e:
-            print("ConstantDatalog Error: Decomposing query.", e)
+            logger.warning("ConstantDatalog query error: %s", e)
             return
 
         # Apply to measurement
@@ -69,9 +75,9 @@ class ConstantDatalog(Instrument):
             self.measurements[measurement]["stop_event"].set()
             self.measurements[measurement]["stop_event"].clear()
             self.measurements[measurement]["constant"] = float(value)
-            print(f"{value} applied to '{measurement}' measurement.")
+            logger.info("Applied %s to %s", value, measurement)
         else:
-            print(f"Adding {measurement} to measurements")
+            logger.info("Adding %s to measurements", measurement)
             self.create_measurement(measurement, "", 1)
 
     def read(self, query):

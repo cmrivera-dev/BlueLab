@@ -7,7 +7,11 @@ import zmq
 import threading
 import numpy as np
 import json
+import logging
 import time
+
+
+logger = logging.getLogger(__name__)
 
 
 # Red Pitaya
@@ -17,7 +21,10 @@ class RedPitaya(Instrument):
 
         # ZMQ Client
         self.ip_port = id
-        self.connect()
+        try:
+            self.connect()
+        except Exception as error:
+            logger.warning("Error in Red Pitaya control: %s", error)
 
     def connect(self):
         try:
@@ -31,16 +38,19 @@ class RedPitaya(Instrument):
 
             self.control_socket.connect("tcp://{}".format(self.ip_port))
 
-            self.check_connection(print_success=True)
+            if not self.check_connection(print_success=True):
+                raise ConnectionError(f"No response from Red Pitaya at {self.ip_port}")
+            self.mark_online()
         except Exception as e:
-            print("Error in ZMQ control: ", e)
+            self.mark_offline(e)
+            raise
 
     def close(self):
         try:
             self.control_socket.close()
             self.context.term()
         except Exception as e:
-            print("Error closing ZMQ control: ", e)
+            logger.warning("Error closing Red Pitaya control: %s", e)
 
     @threadsafe
     def read(self, query):
@@ -53,10 +63,6 @@ class RedPitaya(Instrument):
     @threadsafe
     def write(self, query):
         return self.send(query)
-
-    def reconnect(self):
-        self.close()
-        self.connect()
 
     def send_and_wait(self, message, timeout_ms):
         self.control_socket.send_string(message)
@@ -71,30 +77,46 @@ class RedPitaya(Instrument):
                 return False
 
             if print_success:
-                print("Connected: Red Pitaya ZMQ server ({})".format(self.ip_port))
+                logger.info("Connected to Red Pitaya (%s)", self.ip_port)
             return True
         except zmq.ZMQError:
             return False
 
+    @threadsafe
+    def health_check(self):
+        if not self.check_connection():
+            error = ConnectionError(f"No response from Red Pitaya at {self.ip_port}")
+            self.mark_offline(error)
+            raise error
+        self.mark_online()
+        return True
+
     def send(self, query, print_reply=False):
-        print("Sending to red pitaya: ", query)
+        logger.debug("Sending to Red Pitaya: %s", query)
 
         try:
             if not self.check_connection():
-                print("No connection with Red Pitaya. Reconnecting...")
-                self.reconnect()
-                return None
+                error = ConnectionError(
+                    f"No response from Red Pitaya at {self.ip_port}"
+                )
+                self.mark_offline(error)
+                raise error
 
             reply = self.send_and_wait(query, 60_000)
             if reply is None:
-                return None
+                error = TimeoutError(
+                    f"Timed out waiting for Red Pitaya at {self.ip_port}"
+                )
+                self.mark_offline(error)
+                raise error
             if print_reply:
-                print("reply:", reply)
+                logger.debug("Red Pitaya reply: %s", reply)
+            self.mark_online()
             return reply
         except zmq.ZMQError as e:
-            print("zmq error: ", e)
-            self.reconnect()
-            return None
+            logger.warning("Red Pitaya ZeroMQ error: %s", e)
+            self.mark_offline(e)
+            raise
 
 
 class RedPitayaDatalog(Instrument):
@@ -139,7 +161,7 @@ class RedPitayaDatalog(Instrument):
                 msg = self.endpoint_socket.recv()
                 self.process_data(msg)
             except Exception as e:
-                print("Error: ", e)
+                logger.warning("Red Pitaya datalog error: %s", e)
                 self.enable_datalog = False
 
     def process_data(self, msg):

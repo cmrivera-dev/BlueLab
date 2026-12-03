@@ -47,7 +47,7 @@ NumPy and ZeroMQ in its core environment, so Red Pitaya support requires no
 additional selection.
 
 The configurator installs Python packages only. Vendor software such as NI-VISA,
-NI-DAQmx, and Thorlabs Kinesis must be installed separately.
+NI-DAQmx, and FTDI D2XX drivers must be installed separately.
 
 ## 3. Configure InfluxDB
 
@@ -209,8 +209,24 @@ pixi run server
 ```
 
 BlueLab connects to the configured instruments, starts their measurement loops,
-and listens for external commands. Press Enter in the server terminal when you
-want to stop it.
+listens for external commands, and opens the runtime dashboard. Instruments with
+recent successful measurements or commands appear in green. Failed instruments
+remain visible in red while the rest of the server continues running.
+
+Use the arrow keys or `j`/`k` to select an instrument. Press `c` to perform a
+safe health check, `r` to reconnect the selected instrument, `p` to pause or
+resume its measurement loops, and `e` to enable or disable its automatic retry.
+`R` retries all offline instruments manually and `q` closes the dashboard and
+shuts down the server. Automatic retries use increasing delays and stop after
+five failed attempts. The detail panel shows the driver class, recent activity,
+retry state, and latest connection error.
+
+BlueLab writes runtime diagnostics to `logs/bluelab.log`, with three rotating
+backups. If the dashboard exits unexpectedly, inspect the end of that file for
+the exception and thread name. Reaching the automatic reconnect limit does not
+stop the server; the affected instrument remains offline until a manual retry.
+If the regular log ends without an exception, also inspect
+`logs/bluelab-fault.log` for a native driver or interpreter crash.
 
 ## Common problems
 
@@ -226,8 +242,13 @@ in the `list_resources()` command shown above.
 
 ### NI-DAQ or Kinesis imports fail
 
-Pixi installs the Python library, but the vendor's Windows software must also be
-installed. Install NI-DAQmx or Thorlabs Kinesis and restart the terminal.
+Pixi installs the Python libraries, but the required Windows hardware drivers
+must also be installed. Install NI-DAQmx for NI hardware or the FTDI D2XX driver
+for Kinesis motors, then restart the terminal.
+
+For Kinesis motors, BlueLab installs `pyft232`, but Windows must also provide the
+FTDI D2XX driver and a discoverable `ftd2xx.dll`. Installing the current FTDI
+driver package is preferred over copying the DLL manually.
 
 ### The instrument connects but no data appears
 

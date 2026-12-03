@@ -20,7 +20,11 @@ from PyDAQmx.DAQmxConstants import (
 )
 
 import numpy as np
+import logging
 from ..core import Instrument, threadsafe
+
+
+logger = logging.getLogger(__name__)
 
 
 # syncAIAO (NI-DAQ)
@@ -51,11 +55,23 @@ class NIDAQ(Instrument):
                 [(name, limit[i]) for i, name in enumerate(self.physicalChannel)]
             )
 
+        self.taskHandles = {}
+
         if reset:
             DAQmxResetDevice(physicalChannel[0].split("/")[0])
 
-        #
-        self.configure()
+        try:
+            self.connect()
+        except Exception as error:
+            logger.warning("NI-DAQ connection error: %s", error)
+
+    def connect(self):
+        try:
+            self.configure()
+            self.mark_online()
+        except Exception as error:
+            self.mark_offline(error)
+            raise
 
     def configure(self):
         # Create one task handle per Channel
@@ -96,10 +112,10 @@ class NIDAQ(Instrument):
             try:
                 DAQmxStopTask(taskHandle)
             except Exception as e:
-                print(f"Error stopping task {name}: {e}")
+                logger.warning("Error stopping task %s: %s", name, e)
 
             try:
                 DAQmxClearTask(taskHandle)
             except Exception as e:
-                print(f"Error clearing task {name}: {e}")
+                logger.warning("Error clearing task %s: %s", name, e)
 

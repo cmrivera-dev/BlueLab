@@ -39,7 +39,7 @@ HARDWARE = {
     },
     "kinesis": {
         "label": "Thorlabs Kinesis motors",
-        "packages": "pylablib",
+        "packages": "pylablib and pyft232",
         "windows_only": True,
     },
     "pm100": {

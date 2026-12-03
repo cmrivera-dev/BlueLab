@@ -10,7 +10,12 @@ import pyvisa as visa
 class VescentPhotonics(VISAInstrument):
     def __init__(self, name, id=""):
         super().__init__(name, id)
-        self.configure()
+        if self.inst is not None:
+            try:
+                self.configure()
+                self.mark_online()
+            except Exception as error:
+                self.mark_offline(error)
 
     def configure(self):
         self.inst.baud_rate = 115200
@@ -18,6 +23,9 @@ class VescentPhotonics(VISAInstrument):
         self.inst.parity = visa.constants.Parity.none
         self.inst.stop_bits = visa.constants.StopBits.one
         self.inst.timeout = 10_000  # Timeout in milliseconds
+
+    def after_reconnect(self):
+        self.configure()
 
     @threadsafe
     def write(self, query):

@@ -13,6 +13,16 @@ class HP53132A(VISAInstrument):
         self.use_external_oscillator = True
         self.use_filter = False  # 100 kHz filter
 
+        if self.inst is None:
+            return
+        try:
+            self.reset()
+            self.configure()
+            self.mark_online()
+        except Exception as error:
+            self.mark_offline(error)
+
+    def after_reconnect(self):
         self.reset()
         self.configure()
 
@@ -97,3 +107,12 @@ class HP53132A(VISAInstrument):
             return self.inst.read()
         else:
             return self.inst.query(query)
+
+    @threadsafe
+    def health_check(self):
+        """Use a serial poll without disturbing the triggered read buffer."""
+        if self.inst is None:
+            raise ConnectionError(f"{self.name} is not connected")
+        status_byte = self.inst.read_stb()
+        self.mark_online()
+        return status_byte
