@@ -9,7 +9,6 @@ import logging
 import re
 import json
 import threading
-import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -241,7 +240,12 @@ class Instrument(ABC):
         create_ts=False,
         save_not_converted=False,
     ):
+        if refresh_rate < 0:
+            raise ValueError("refresh_rate must be zero or greater")
+        if measurement_name in self.measurements:
+            raise ValueError(f"Measurement already exists: {measurement_name}")
         # Define a new measurement thread with a unique name
+        stop_event = threading.Event()
         measurement_thread = threading.Thread(
             target=self._measurement_loop,
             args=(
@@ -261,6 +265,11 @@ class Instrument(ABC):
             "measurement": measurement_name,
             "thread": measurement_thread,
             "is_measuring": True,  # To control the loop in _measurement_loop
+            "stop_event": stop_event,
+            "query": query,
+            "refresh_rate": refresh_rate,
+            "bucket": bucket,
+            "has_conversion": conv_function is not None,
         }
         measurement_thread.start()
 
@@ -290,7 +299,9 @@ class Instrument(ABC):
                     )
                 # A zero refresh rate is valid for successful high-throughput
                 # acquisition, but failures must never spin without delay.
-                time.sleep(max(refresh_rate, 1.0))
+                self.measurements[measurement_name]["stop_event"].wait(
+                    max(refresh_rate, 1.0)
+                )
                 continue
 
             try:
@@ -322,13 +333,17 @@ class Instrument(ABC):
                         measurement_name,
                         e,
                     )
-            time.sleep(refresh_rate)
+            self.measurements[measurement_name]["stop_event"].wait(refresh_rate)
 
     def stop_measurement(self, measurement_name):
         """Stops a specific measurement by name."""
         if measurement_name in self.measurements:
-            self.measurements[measurement_name]["is_measuring"] = False
-            self.measurements[measurement_name]["thread"].join()
+            measurement = self.measurements[measurement_name]
+            measurement["is_measuring"] = False
+            if measurement["stop_event"] is not None:
+                measurement["stop_event"].set()
+            if measurement["thread"] is not None:
+                measurement["thread"].join()
             del self.measurements[measurement_name]
 
     @abstractmethod

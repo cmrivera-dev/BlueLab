@@ -4,7 +4,6 @@
 from ..core import Instrument
 
 import logging
-import threading
 
 
 logger = logging.getLogger(__name__)
@@ -32,7 +31,6 @@ class ConstantDatalog(Instrument):
             create_ts,
             save_not_converted,
         )
-        self.measurements[measurement_name]["stop_event"] = threading.Event()
         self.measurements[measurement_name]["constant"] = 0.0
 
     def _measurement_loop(
