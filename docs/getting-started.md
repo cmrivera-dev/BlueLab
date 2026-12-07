@@ -11,8 +11,8 @@ BlueLab separates three different kinds of configuration:
 1. `pixi run configure` selects the optional Python libraries required by your
    hardware.
 2. `config.json` contains the connection information for InfluxDB.
-3. `instrument_server.py` defines the instruments and measurements in your
-   experiment.
+3. `server.toml` defines instruments and measurements created through the TUI,
+   or a Python server defines advanced/custom behavior.
 
 Selecting a driver does not create an instrument automatically. The server file
 is where you provide hardware addresses, commands, measurement names, sampling
@@ -83,46 +83,36 @@ by your measurements, such as the `Main` bucket used in the examples below.
 Do not commit `config.json`; it may contain a private API token and is ignored by
 Git.
 
-## 4. Open the server file
+## 4. Start the dashboard
 
-Open `instrument_server.py` in your text editor. This is the file you customize
-for your experiment.
+Run the standard server:
 
-The template already initializes InfluxDB, starts external control, and waits for
-a shutdown request. Your changes normally have two parts:
+```console
+pixi run server
+```
 
-1. Add the driver import near the top of the file.
-2. Create and configure the instrument inside `main()`, after
-   `instruments = []` and before `ExternalControl` is created.
+The first run may show an empty instrument pane. BlueLab creates `server.toml`
+when you save the first entry; you do not need to create the file manually.
+
+The left pane contains instruments. The right pane contains measurements for the
+selected instrument. Press `Tab` to switch panes. In either pane:
+
+- `a` adds an entry.
+- `e` edits the selected entry.
+- `x` removes it after confirmation.
 
 ## 5. Add an instrument
 
-The following example uses an HP 34401A digital multimeter.
+Focus the instrument pane and press `a`. Choose the driver, provide a unique
+BlueLab name, and enter the hardware address. For example:
 
-Add this import near the top of `instrument_server.py`:
+- Driver: `HP 34401A multimeter`
+- Name: `temperature_dmm`
+- Address: `GPIB::22::INSTR`
 
-```python
-from base.instruments.hp34401a import HP34401A
-```
-
-Then add the following inside `main()` after `instruments = []`:
-
-```python
-dmm = HP34401A("temperature_dmm", "GPIB::22::INSTR")
-dmm.configure(mode="RES", range=100_000, resolution=0.1)
-instruments.append(dmm)
-```
-
-In this example:
-
-- `dmm` is the Python variable used later in the file.
-- `"temperature_dmm"` is the unique name exposed by the BlueLab server.
-- `"GPIB::22::INSTR"` is the VISA address of the physical instrument.
-- `configure()` prepares the multimeter to measure resistance.
-- `instruments.append(dmm)` makes the instrument available to external control.
-
-Every instrument needs a unique BlueLab name. Hardware addresses depend on the
-device and communication interface.
+Saving immediately updates `server.toml` and creates the runtime instrument. If
+the device is disconnected, its entry remains visible in red and can be retried
+later. Hardware addresses depend on the device and communication interface.
 
 To list VISA resources visible to the configured runtime environment, run:
 
@@ -132,36 +122,29 @@ pixi run --environment runtime python -c "import pyvisa; print(pyvisa.ResourceMa
 
 ## 6. Add a measurement
 
-After creating the multimeter, define a measurement:
-
-```python
-dmm.create_measurement(
-    "cell_resistance",
-    query="FETC?",
-    refresh_rate=1,
-    bucket="Main",
-)
-```
-
-The arguments mean:
+Select the instrument, press `Tab` to focus its measurement pane, then press `a`.
+Enter:
 
 - `"cell_resistance"`: measurement name written to InfluxDB. Use a unique and
   descriptive name.
-- `query="FETC?"`: command sent to the instrument for every reading.
-- `refresh_rate=1`: wait one second between readings.
-- `bucket="Main"`: InfluxDB bucket receiving the data.
+- `FETC?`: command sent to the instrument for every reading.
+- `1`: interval in seconds between readings.
+- `Main`: InfluxDB bucket receiving the data.
 
-Calling `create_measurement()` starts a background measurement loop. The loop
-queries the instrument, converts the result to a number, and writes it to
-InfluxDB until the server stops.
+Saving starts the background measurement loop and records the definition under
+the selected instrument in `server.toml`. The loop queries the instrument,
+converts the response to a number, and writes it to InfluxDB until removed or the
+server stops.
 
 The correct query is instrument-specific. Consult the equipment programming
 manual or an existing BlueLab driver.
 
-## 7. Convert a raw measurement
+## 7. Use Python for advanced behavior
 
-You can provide a Python function that converts each raw value before it is
-stored. For example, a linear photodiode calibration could be written as:
+The TUI deliberately stores data, not executable Python references. Use a Python
+server for custom constructor arguments, NI-DAQ channel layouts, new drivers, or
+conversion functions. For example, a linear photodiode calibration can be
+written as:
 
 ```python
 def voltage_to_power(voltage):
@@ -181,7 +164,33 @@ With `save_not_converted=True`, BlueLab stores the converted measurement and an
 additional raw measurement named `optical_power_raw`. Calibration coefficients
 in this example are illustrative; use values established for your own sensor.
 
-## 8. Add more instruments
+Python-created instruments and measurements appear in the same two panes and
+support runtime checks, reconnects, and pausing. Their definition is labeled
+`Python` and cannot be added, edited, or removed through the TUI because BlueLab
+does not rewrite source code.
+
+## 8. TOML format
+
+The equivalent declarative configuration looks like this:
+
+```toml
+[[instrument]]
+name = "temperature_dmm"
+driver = "hp34401a"
+address = "GPIB::22::INSTR"
+
+[[instrument.measurement]]
+name = "cell_resistance"
+query = "FETC?"
+refresh_rate = 1.0
+bucket = "Main"
+```
+
+The dashboard updates this file after each successful structural edit. InfluxDB
+credentials remain in the separate ignored `config.json`. `server.toml` contains
+no token and may be committed when the setup should be reproducible.
+
+## 9. Add more instruments in Python
 
 Repeat the same pattern for each device:
 
@@ -194,7 +203,7 @@ instrument.create_measurement("unique_measurement", query="COMMAND?")
 Some devices, such as motors or serial controllers, may primarily receive
 commands and may not need a continuously logged measurement.
 
-## 9. Check and run the server
+## 10. Runtime controls
 
 Check that the Python files compile:
 
@@ -213,13 +222,15 @@ listens for external commands, and opens the runtime dashboard. Instruments with
 recent successful measurements or commands appear in green. Failed instruments
 remain visible in red while the rest of the server continues running.
 
-Use the arrow keys or `j`/`k` to select an instrument. Press `c` to perform a
-safe health check, `r` to reconnect the selected instrument, `p` to pause or
-resume its measurement loops, and `e` to enable or disable its automatic retry.
-`R` retries all offline instruments manually and `q` closes the dashboard and
-shuts down the server. Automatic retries use increasing delays and stop after
-five failed attempts. The detail panel shows the driver class, recent activity,
-retry state, and latest connection error.
+Use the arrow keys or `j`/`k` to select an entry and `Tab` to switch panes. Press
+`p` to pause or resume the selected instrument or measurement, according to the
+active pane. Press `r` to reconnect the selected instrument and restart its
+retry counter. `R` retries all offline instruments manually and `q` closes the
+dashboard and shuts down the server. Automatic retries use increasing delays
+and stop after five failed attempts. Instruments without measurements receive
+an automatic health check once per minute; successful measurement reads already
+provide the same liveness signal. The detail panel shows the driver class,
+recent activity, retry state, and latest connection error.
 
 BlueLab writes runtime diagnostics to `logs/bluelab.log`, with three rotating
 backups. If the dashboard exits unexpectedly, inspect the end of that file for

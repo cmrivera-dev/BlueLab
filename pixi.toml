@@ -13,11 +13,12 @@ numpy = ">=1.26"
 psutil = ">=5.9"
 pyzmq = ">=25"
 textual = ">=1.0"
+tomlkit = ">=0.13"
 tqdm = ">=4.66"
 tzdata = "*"
 
 [tasks]
-check = "python -m compileall -q base instrument_server.py configure_hardware.py server_tui.py"
+check = "python -m compileall -q base instrument_server.py configure_hardware.py server_tui.py tui_editors.py"
 configure = "python configure_hardware.py"
 
 [feature.runtime.tasks]

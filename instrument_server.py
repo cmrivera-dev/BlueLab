@@ -33,6 +33,7 @@ if platform.system() == "Windows":
 from base.core import Instrument
 from base.external_control import ExternalControl
 from base.runtime_logging import configure_runtime_logging
+from base.server_config import ServerConfiguration
 from server_tui import run_dashboard
 from tqdm import tqdm
 from pathlib import Path
@@ -48,9 +49,10 @@ def main():
         + "/config.json"
     )
 
-    # Instruments
-    instruments = []
-    #
+    configuration = ServerConfiguration(
+        Path(__file__).resolve().parent / "server.toml"
+    )
+    instruments = configuration.load_instruments()
 
     # ╔═════════════════╗
     # ║ Exernal control ║
@@ -62,7 +64,7 @@ def main():
     # ║  Stop program  ║
     # ╚════════════════╝
 
-    run_dashboard(instruments, external_control)
+    run_dashboard(instruments, external_control, configuration)
 
     measuring_threads = list(external_control.measurements.values())
     for instrument in instruments:
@@ -73,7 +75,10 @@ def main():
         pbar.set_description("Stopping '{}' thread.".format(thread["measurement"]))
 
         thread["is_measuring"] = False
-        thread["thread"].join(timeout=1)
+        if thread.get("stop_event") is not None:
+            thread["stop_event"].set()
+        if thread["thread"] is not None:
+            thread["thread"].join(timeout=1)
 
     external_control.close()
 

@@ -9,6 +9,8 @@ dependencies:
   - pyserial>=3.5
   - pyvisa>=1.14
   - pyzmq>=25
+  - textual>=1.0
+  - tomlkit>=0.13
   - tqdm>=4.66
   - tzdata
   - pytest>=8

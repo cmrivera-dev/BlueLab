@@ -1,6 +1,7 @@
 # BlueLab
 
-BlueLab is a clone-and-run Python server for controlling laboratory instruments, logging measurements to InfluxDB, and accepting real-time commands over ZeroMQ.
+BlueLab is a clone-and-run laboratory instrument server for controlling hardware,
+logging measurements to InfluxDB, and accepting real-time commands over ZeroMQ.
 
 Originally developed as part of my PhD research on cesium microcell-based frequency references (thesis link coming soon!), BlueLab was used to control and characterize both a microwave atomic clock based on coherent population trapping (CPT) and an optical frequency reference operating at 459 nm. Its modular instrument-driver architecture allows users to adapt the framework to their own experimental setups and build custom instrument servers.
 
@@ -66,54 +67,46 @@ cp config.example.json config.json
 
 Set the InfluxDB URL, token, and organization in `config.json`, then check and start the server:
 
-Next, open `instrument_server.py`. This file describes your experiment: import
-the drivers you need, create each instrument with its hardware address, append it
-to the `instruments` list, and add the measurements that should be recorded.
-
-For example, inside `main()` after `instruments = []`:
-
-```python
-from base.instruments.hp34401a import HP34401A
-
-dmm = HP34401A("temperature_dmm", "GPIB::22::INSTR")
-dmm.configure(mode="RES", range=100_000, resolution=0.1)
-instruments.append(dmm)
-
-dmm.create_measurement(
-    "cell_resistance",
-    query="FETC?",
-    refresh_rate=1,
-    bucket="Main",
-)
-```
-
-The import belongs near the top of the file; the remaining lines belong inside
-`main()`. Replace the instrument address, query, and measurement settings with
-values appropriate for your equipment.
-
-See the [step-by-step getting-started guide](docs/getting-started.md) for a fuller
-explanation of instrument addresses, measurements, conversion functions, and
-common errors.
-
-Then check and start the server:
-
 ```console
 pixi run check
 pixi run server
 ```
 
-`pixi run server` automatically uses the configured runtime environment. The
-instruments themselves are still defined by the imports and instances in your
-Python server file; selecting a driver only makes its dependencies available.
+The server can start with no instruments. In the dashboard, use `a` to add an
+instrument, enter its unique name and hardware address, and select its driver.
+Press `Tab` to move to the measurement pane and use `a` again to add a query,
+sampling interval, and InfluxDB bucket. `e` edits the selected entry and `x`
+removes it after confirmation.
+
+These definitions are stored in `server.toml`. The file contains no InfluxDB
+token and may be committed with an experiment when its hardware configuration
+should be reproducible. See `server.example.toml` and the
+[step-by-step getting-started guide](docs/getting-started.md).
 
 The server opens a compact runtime dashboard. Each registered instrument remains
 visible even when it is disconnected: green means recent successful activity,
 yellow means degraded or reconnecting, red means offline, and gray means that no
-communication has occurred yet. Use the arrow keys or `j`/`k` to move, `c` to
-check the selected connection, `r` to reconnect it, `p` to pause or resume its
-measurements, and `e` to enable or disable automatic retry. Automatic retry stops after
-five failures. `R` retries all offline instruments manually, and `q` closes the
-dashboard and shuts down the server.
+communication has occurred yet. The left pane lists instruments and the right
+pane lists measurements for the selected instrument. Use the arrow keys or
+`j`/`k` to move and `Tab` to switch panes. Press `p` to pause or resume the
+selected instrument or measurement, depending on the active pane. Press `r` to
+reconnect the selected instrument and restart its retry counter. Automatic retry
+stops after five failures, idle connection checks run once per minute, `R`
+retries all offline instruments manually, and `q` closes the dashboard.
+
+## Python-defined servers
+
+Python remains supported for instrument-specific setup, custom drivers, and
+conversion functions. A Python server creates its instruments and measurements
+normally, then passes them to `run_dashboard()`. They appear in both dashboard
+panes and retain all runtime controls, but their definitions are marked as
+Python-owned and cannot be structurally edited by the TUI. BlueLab never rewrites
+a Python source file.
+
+This keeps files such as `ble_server.py` valid. A project may use TOML for the
+standard server, Python for an advanced server, or keep both entry points. TUI
+measurement definitions intentionally do not reference Python functions; custom
+conversions stay explicit in Python.
 
 Runtime diagnostics are written to `logs/bluelab.log`. The file rotates at
 approximately 2 MB and keeps three backups, so an unexpected dashboard or
@@ -132,7 +125,8 @@ mamba env create -f environment.yml
 mamba activate bluelab
 ```
 
-Copy and edit `config.example.json` and configure your instruments in `instrument_server.py` as described in the Pixi section above, then start the server:
+Copy and edit `config.example.json`, then start the TOML-managed server as
+described in the Pixi section above:
 
 ```console
 python instrument_server.py
@@ -142,15 +136,15 @@ python instrument_server.py
 
 1. `Instrument` provides the shared measurement, command, threading, and InfluxDB behavior.
 2. Driver classes implement communication with individual instruments.
-3. A server script creates the instruments needed for one experiment.
+3. `server.toml` or a Python server defines the instruments and measurements.
 4. `ExternalControl` accepts real-time commands over ZeroMQ.
 5. Active measurements are written to InfluxDB while the server is running.
 6. The runtime dashboard reports instrument activity, connection failures, and
-   ZeroMQ requests without replacing the Python server definition.
+   ZeroMQ requests while respecting whether definitions come from TOML or Python.
 
-`instrument_server.py` is intentionally minimal. Add only the drivers and instrument instances required by your setup, or use it as the basis for a separate `*_server.py` in the repository root.
-A direct Python server such as `ble_server.py` remains a supported workflow and
-uses the same dashboard and status model.
+`instrument_server.py` loads the TUI-managed `server.toml`. A direct Python
+server such as `ble_server.py` remains a supported workflow and uses the same
+dashboard and status model without being rewritten by it.
 
 ## Optional instrument support
 

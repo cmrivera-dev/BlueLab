@@ -1,0 +1,238 @@
+# SPDX-FileCopyrightText: 2025-2026 Carlos RIVERA <https://cmrivera.dev/>
+# SPDX-License-Identifier: MPL-2.0
+
+"""Small modal editors used by the server dashboard."""
+
+from __future__ import annotations
+
+from textual import on
+from textual.app import ComposeResult
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Button, Input, Select, Static
+
+if __package__:
+    from .base.server_config import (
+        DRIVERS,
+        InstrumentDefinition,
+        MeasurementDefinition,
+    )
+else:
+    from base.server_config import DRIVERS, InstrumentDefinition, MeasurementDefinition
+
+
+EDITOR_CSS = """
+EditorScreen {
+    align: center middle;
+    background: #000000 55%;
+}
+
+#editor-dialog {
+    width: 68;
+    height: auto;
+    padding: 1 2;
+    border: solid #58a6ff;
+    background: #161b22;
+}
+
+.editor-title {
+    height: 1;
+    margin-bottom: 1;
+    color: #58a6ff;
+    text-style: bold;
+}
+
+.field-label {
+    height: 1;
+    margin-top: 1;
+    color: #8b949e;
+}
+
+.editor-error {
+    height: 1;
+    margin-top: 1;
+    color: #f85149;
+}
+
+.editor-actions {
+    height: 3;
+    margin-top: 1;
+    align-horizontal: right;
+}
+
+.editor-actions Button {
+    width: 12;
+    min-width: 0;
+    margin-left: 1;
+}
+"""
+
+
+class EditorScreen(ModalScreen):
+    CSS = EDITOR_CSS
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    cancel_result = None
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._dismiss_started = False
+
+    def dismiss_once(self, result) -> None:
+        if self._dismiss_started:
+            return
+        self._dismiss_started = True
+        self.dismiss(result)
+
+    def action_cancel(self) -> None:
+        self.dismiss_once(self.cancel_result)
+
+    @on(Button.Pressed, "#cancel")
+    def cancel(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss_once(self.cancel_result)
+
+    def show_error(self, message: str) -> None:
+        self.query_one("#editor-error", Static).update(message)
+
+
+class InstrumentEditor(EditorScreen):
+    def __init__(self, current: InstrumentDefinition | None = None):
+        super().__init__()
+        self.current = current
+
+    def compose(self) -> ComposeResult:
+        current = self.current
+        with Vertical(id="editor-dialog"):
+            yield Static(
+                "Edit instrument" if current else "Add instrument",
+                classes="editor-title",
+            )
+            yield Static("Driver", classes="field-label")
+            yield Select(
+                [(spec.label, spec.key) for spec in DRIVERS.values()],
+                value=current.driver if current else next(iter(DRIVERS)),
+                allow_blank=False,
+                id="driver",
+            )
+            yield Static("Unique name", classes="field-label")
+            yield Input(value=current.name if current else "", id="name")
+            yield Static("Hardware address", classes="field-label")
+            yield Input(value=current.address if current else "", id="address")
+            yield Static("", id="editor-error", classes="editor-error")
+            with Horizontal(classes="editor-actions"):
+                yield Button("Cancel", id="cancel")
+                yield Button("Save", id="save", variant="primary")
+
+    @on(Button.Pressed, "#save")
+    def save(self) -> None:
+        name = self.query_one("#name", Input).value.strip()
+        address = self.query_one("#address", Input).value.strip()
+        driver = self.query_one("#driver", Select).value
+        if not name:
+            self.show_error("Instrument name is required.")
+            return
+        if not isinstance(driver, str) or driver not in DRIVERS:
+            self.show_error("Select a valid driver.")
+            return
+        if not address and driver not in {"constant", "system_clock"}:
+            self.show_error("Hardware address is required for this driver.")
+            return
+        measurements = list(self.current.measurements) if self.current else []
+        self.dismiss_once(
+            InstrumentDefinition(
+                name=name,
+                driver=driver,
+                address=address,
+                measurements=measurements,
+            )
+        )
+
+    @on(Input.Submitted, "#address")
+    def submit_address(self) -> None:
+        self.save()
+
+
+class MeasurementEditor(EditorScreen):
+    def __init__(self, current: MeasurementDefinition | None = None):
+        super().__init__()
+        self.current = current
+
+    def compose(self) -> ComposeResult:
+        current = self.current
+        with Vertical(id="editor-dialog"):
+            yield Static(
+                "Edit measurement" if current else "Add measurement",
+                classes="editor-title",
+            )
+            yield Static("Unique name", classes="field-label")
+            yield Input(value=current.name if current else "", id="name")
+            yield Static("Instrument query", classes="field-label")
+            yield Input(value=current.query if current else "", id="query")
+            yield Static("Interval in seconds", classes="field-label")
+            yield Input(
+                value=str(current.refresh_rate if current else 1.0),
+                id="refresh-rate",
+            )
+            yield Static("InfluxDB bucket", classes="field-label")
+            yield Input(value=current.bucket if current else "Main", id="bucket")
+            yield Static("", id="editor-error", classes="editor-error")
+            with Horizontal(classes="editor-actions"):
+                yield Button("Cancel", id="cancel")
+                yield Button("Save", id="save", variant="primary")
+
+    @on(Button.Pressed, "#save")
+    def save(self) -> None:
+        name = self.query_one("#name", Input).value.strip()
+        query = self.query_one("#query", Input).value
+        bucket = self.query_one("#bucket", Input).value.strip()
+        try:
+            refresh_rate = float(self.query_one("#refresh-rate", Input).value)
+        except ValueError:
+            self.show_error("Interval must be a number.")
+            return
+        if not name:
+            self.show_error("Measurement name is required.")
+            return
+        if not query.strip():
+            self.show_error("Instrument query is required.")
+            return
+        if refresh_rate <= 0:
+            self.show_error("Interval must be greater than zero.")
+            return
+        if not bucket:
+            self.show_error("InfluxDB bucket is required.")
+            return
+        self.dismiss_once(
+            MeasurementDefinition(
+                name=name,
+                query=query,
+                refresh_rate=refresh_rate,
+                bucket=bucket,
+            )
+        )
+
+    @on(Input.Submitted, "#bucket")
+    def submit_bucket(self) -> None:
+        self.save()
+
+
+class ConfirmRemove(EditorScreen):
+    cancel_result = False
+
+    def __init__(self, description: str):
+        super().__init__()
+        self.description = description
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="editor-dialog"):
+            yield Static("Remove entry", classes="editor-title")
+            yield Static(f"Remove {self.description}? This cannot be undone.")
+            yield Static("", id="editor-error", classes="editor-error")
+            with Horizontal(classes="editor-actions"):
+                yield Button("Cancel", id="cancel")
+                yield Button("Remove", id="remove", variant="error")
+
+    @on(Button.Pressed, "#remove")
+    def confirm_remove(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss_once(True)

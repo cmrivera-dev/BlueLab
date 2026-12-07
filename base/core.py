@@ -265,6 +265,7 @@ class Instrument(ABC):
             "measurement": measurement_name,
             "thread": measurement_thread,
             "is_measuring": True,  # To control the loop in _measurement_loop
+            "paused": False,
             "stop_event": stop_event,
             "query": query,
             "refresh_rate": refresh_rate,
@@ -285,6 +286,10 @@ class Instrument(ABC):
     ):
         while self.measurements[measurement_name]["is_measuring"]:
             if not self._pause_event.wait(timeout=0.2):
+                continue
+            measurement = self.measurements[measurement_name]
+            if measurement["paused"]:
+                measurement["stop_event"].wait(timeout=0.2)
                 continue
             try:
                 raw_value = float(self.read(query))
@@ -334,6 +339,26 @@ class Instrument(ABC):
                         e,
                     )
             self.measurements[measurement_name]["stop_event"].wait(refresh_rate)
+
+    def pause_measurement(self, measurement_name):
+        """Pause one measurement loop without removing its definition."""
+        measurement = self.measurements.get(measurement_name)
+        if measurement is None:
+            raise ValueError(f"Unknown measurement: {measurement_name}")
+        if not measurement["is_measuring"] or measurement["thread"] is None:
+            return False
+        measurement["paused"] = True
+        return True
+
+    def resume_measurement(self, measurement_name):
+        """Resume one previously paused measurement loop."""
+        measurement = self.measurements.get(measurement_name)
+        if measurement is None:
+            raise ValueError(f"Unknown measurement: {measurement_name}")
+        if not measurement["is_measuring"] or measurement["thread"] is None:
+            return False
+        measurement["paused"] = False
+        return True
 
     def stop_measurement(self, measurement_name):
         """Stops a specific measurement by name."""

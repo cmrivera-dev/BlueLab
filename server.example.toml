@@ -1,0 +1,13 @@
+# This file contains only instrument and measurement definitions.
+# InfluxDB credentials remain in config.json.
+
+[[instrument]]
+name = "temperature_dmm"
+driver = "hp34401a"
+address = "GPIB::22::INSTR"
+
+[[instrument.measurement]]
+name = "cell_resistance"
+query = "FETC?"
+refresh_rate = 1.0
+bucket = "Main"
