@@ -26,6 +26,7 @@ if __package__:
         MeasurementDefinition,
         ServerConfiguration,
         build_instrument,
+        create_configured_measurement,
     )
     from .tui_editors import ConfirmRemove, InstrumentEditor, MeasurementEditor
 else:  # Direct execution from a cloned BlueLab directory.
@@ -36,6 +37,7 @@ else:  # Direct execution from a cloned BlueLab directory.
         MeasurementDefinition,
         ServerConfiguration,
         build_instrument,
+        create_configured_measurement,
     )
     from tui_editors import ConfirmRemove, InstrumentEditor, MeasurementEditor
 
@@ -558,6 +560,9 @@ class ServerDashboard(App[None]):
             return
         if self._active_pane == "measurement" and measurement is not None:
             state = measurement_state(measurement)
+            conversion = measurement.get("conversion_type")
+            if conversion is None and measurement.get("has_conversion"):
+                conversion = "python"
             pause_button.disabled = state == "stopped"
             pause_button.label = "Resume (p)" if state == "paused" else "Pause (p)"
             detail.update(
@@ -566,7 +571,7 @@ class ServerDashboard(App[None]):
                 f"Query: {measurement.get('query', '')}\n"
                 f"Interval: {measurement.get('refresh_rate', 1):g} s | "
                 f"Bucket: {measurement.get('bucket', 'Main')} | "
-                f"Python conversion: {'yes' if measurement.get('has_conversion') else 'no'}"
+                f"Conversion: {conversion or 'none'}"
             )
             return
         pause_button.disabled = False
@@ -933,12 +938,7 @@ class ServerDashboard(App[None]):
 
         def add() -> MeasurementDefinition:
             self.configuration.add_measurement(instrument.name, definition)
-            instrument.create_measurement(
-                definition.name,
-                query=definition.query,
-                refresh_rate=definition.refresh_rate,
-                bucket=definition.bucket,
-            )
+            create_configured_measurement(instrument, definition)
             return definition
 
         self._run_configuration_change(add, self._finish_measurement_change)
@@ -959,12 +959,7 @@ class ServerDashboard(App[None]):
                 replacement,
             )
             instrument.stop_measurement(current_name)
-            instrument.create_measurement(
-                replacement.name,
-                query=replacement.query,
-                refresh_rate=replacement.refresh_rate,
-                bucket=replacement.bucket,
-            )
+            create_configured_measurement(instrument, replacement)
             return replacement
 
         self._run_configuration_change(replace, self._finish_measurement_change)

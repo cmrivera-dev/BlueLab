@@ -5,15 +5,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from importlib import import_module
 import logging
 from pathlib import Path
+from typing import Any
 
+from .conversions import build_conversion
 from .core import Instrument
 
 
 logger = logging.getLogger(__name__)
+
+
+def _plain_value(value):
+    if isinstance(value, Mapping):
+        return {str(key): _plain_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_plain_value(item) for item in value]
+    return value
 
 
 @dataclass(frozen=True)
@@ -22,6 +33,8 @@ class DriverSpec:
     label: str
     module: str
     class_name: str
+    constructor_settings: tuple[tuple[str, str], ...] = ()
+    configure_settings: tuple[str, ...] = ()
 
 
 DRIVERS = {
@@ -33,12 +46,25 @@ DRIVERS = {
             "HP 34401A multimeter",
             "instruments.hp34401a",
             "HP34401A",
+            configure_settings=("mode", "range", "resolution"),
         ),
         DriverSpec(
             "hp53132a",
             "HP 53132A counter",
             "instruments.hp53132a",
             "HP53132A",
+            constructor_settings=(("gate_time", "gate_time"),),
+        ),
+        DriverSpec(
+            "nidaq",
+            "NI-DAQ analog input",
+            "instruments.nidaq",
+            "NIDAQ",
+            constructor_settings=(
+                ("physical_channels", "physicalChannel"),
+                ("limits", "limit"),
+                ("reset", "reset"),
+            ),
         ),
         DriverSpec(
             "agilent_2014a",
@@ -99,11 +125,20 @@ DRIVERS = {
 
 
 @dataclass
+class ConversionDefinition:
+    kind: str
+    parameters: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
 class MeasurementDefinition:
     name: str
     query: str
     refresh_rate: float = 1.0
     bucket: str = "Main"
+    save_raw: bool = False
+    create_timestamp: bool = False
+    conversion: ConversionDefinition | None = None
 
 
 @dataclass
@@ -111,6 +146,7 @@ class InstrumentDefinition:
     name: str
     driver: str
     address: str = ""
+    settings: dict[str, Any] = field(default_factory=dict)
     measurements: list[MeasurementDefinition] = field(default_factory=list)
 
 
@@ -133,6 +169,9 @@ class UnavailableInstrument(Instrument):
                 "refresh_rate": measurement.refresh_rate,
                 "bucket": measurement.bucket,
                 "has_conversion": False,
+                "conversion_type": (
+                    measurement.conversion.kind if measurement.conversion else None
+                ),
             }
 
     def read(self, query):
@@ -140,6 +179,30 @@ class UnavailableInstrument(Instrument):
 
     def close(self):
         pass
+
+
+def create_configured_measurement(
+    instrument: Instrument,
+    definition: MeasurementDefinition,
+) -> None:
+    conversion = None
+    if definition.conversion is not None:
+        conversion = build_conversion(
+            definition.conversion.kind,
+            definition.conversion.parameters,
+        )
+    instrument.create_measurement(
+        definition.name,
+        query=definition.query,
+        refresh_rate=definition.refresh_rate,
+        bucket=definition.bucket,
+        conv_function=conversion,
+        create_ts=definition.create_timestamp,
+        save_not_converted=definition.save_raw,
+    )
+    instrument.measurements[definition.name]["conversion_type"] = (
+        definition.conversion.kind if definition.conversion else None
+    )
 
 
 def build_instrument(definition: InstrumentDefinition) -> Instrument:
@@ -152,15 +215,33 @@ def build_instrument(definition: InstrumentDefinition) -> Instrument:
     try:
         module = import_module(f"{__package__}.{spec.module}")
         driver_class = getattr(module, spec.class_name)
-        instrument = driver_class(definition.name, definition.address)
+        constructor_names = dict(spec.constructor_settings)
+        configure_names = set(spec.configure_settings)
+        supported = set(constructor_names).union(configure_names)
+        unknown = set(definition.settings).difference(supported)
+        if unknown:
+            names = ", ".join(sorted(unknown))
+            raise ValueError(f"Driver '{definition.driver}' does not support: {names}")
+        constructor_arguments = {
+            argument: definition.settings[key]
+            for key, argument in constructor_names.items()
+            if key in definition.settings
+        }
+        instrument = driver_class(
+            definition.name,
+            definition.address,
+            **constructor_arguments,
+        )
         instrument.configured_driver = definition.driver
+        configure_arguments = {
+            key: definition.settings[key]
+            for key in spec.configure_settings
+            if key in definition.settings
+        }
+        if configure_arguments:
+            instrument.configure(**configure_arguments)
         for measurement in definition.measurements:
-            instrument.create_measurement(
-                measurement.name,
-                query=measurement.query,
-                refresh_rate=measurement.refresh_rate,
-                bucket=measurement.bucket,
-            )
+            create_configured_measurement(instrument, measurement)
         return instrument
     except Exception as error:
         if instrument is not None:
@@ -194,6 +275,7 @@ class ServerConfiguration:
             ) from error
         self._tomlkit = tomlkit
         self.path = Path(path)
+        self.influx_config = "config.json"
         self.definitions: list[InstrumentDefinition] = []
         self._document = tomlkit.document()
         if not self.path.exists():
@@ -208,21 +290,42 @@ class ServerConfiguration:
     def _load(self) -> None:
         if self.path.exists():
             self._document = self._tomlkit.parse(self.path.read_text(encoding="utf-8"))
+        server = self._document.get("server", {})
+        self.influx_config = str(server.get("influx_config", "config.json"))
         for item in self._document.get("instrument", []):
-            measurements = [
-                MeasurementDefinition(
-                    name=str(measurement["name"]),
-                    query=str(measurement.get("query", "")),
-                    refresh_rate=float(measurement.get("refresh_rate", 1)),
-                    bucket=str(measurement.get("bucket", "Main")),
+            measurements = []
+            for measurement in item.get("measurement", []):
+                conversion_data = measurement.get("conversion")
+                conversion = None
+                if conversion_data:
+                    conversion_values = _plain_value(conversion_data)
+                    kind = str(conversion_values.pop("type"))
+                    conversion = ConversionDefinition(
+                        kind=kind,
+                        parameters={
+                            key: float(value)
+                            for key, value in conversion_values.items()
+                        },
+                    )
+                measurements.append(
+                    MeasurementDefinition(
+                        name=str(measurement["name"]),
+                        query=str(measurement.get("query", "")),
+                        refresh_rate=float(measurement.get("refresh_rate", 1)),
+                        bucket=str(measurement.get("bucket", "Main")),
+                        save_raw=bool(measurement.get("save_raw", False)),
+                        create_timestamp=bool(
+                            measurement.get("create_timestamp", False)
+                        ),
+                        conversion=conversion,
+                    )
                 )
-                for measurement in item.get("measurement", [])
-            ]
             self.definitions.append(
                 InstrumentDefinition(
                     name=str(item["name"]),
                     driver=str(item["driver"]),
                     address=str(item.get("address", "")),
+                    settings=_plain_value(item.get("settings", {})),
                     measurements=measurements,
                 )
             )
@@ -238,6 +341,21 @@ class ServerConfiguration:
                 raise ValueError(
                     f"Measurement names for {definition.name} must be unique"
                 )
+            for measurement in definition.measurements:
+                if measurement.refresh_rate < 0:
+                    raise ValueError(
+                        f"Measurement {measurement.name} has a negative interval"
+                    )
+                if measurement.save_raw and measurement.conversion is None:
+                    raise ValueError(
+                        f"Measurement {measurement.name} enables save_raw without "
+                        "a conversion"
+                    )
+                if measurement.conversion is not None:
+                    build_conversion(
+                        measurement.conversion.kind,
+                        measurement.conversion.parameters,
+                    )
 
     def load_instruments(self) -> list[Instrument]:
         return [build_instrument(definition) for definition in self.definitions]
@@ -355,12 +473,20 @@ class ServerConfiguration:
         raise KeyError(f"Unknown measurement: {name}")
 
     def save(self) -> None:
+        server = self._tomlkit.table()
+        server["influx_config"] = self.influx_config
+        self._document["server"] = server
         instruments = self._tomlkit.aot()
         for definition in self.definitions:
             item = self._tomlkit.table()
             item["name"] = definition.name
             item["driver"] = definition.driver
             item["address"] = definition.address
+            if definition.settings:
+                settings = self._tomlkit.table()
+                for key, value in definition.settings.items():
+                    settings[key] = value
+                item["settings"] = settings
             measurements = self._tomlkit.aot()
             for definition_measurement in definition.measurements:
                 measurement = self._tomlkit.table()
@@ -368,6 +494,19 @@ class ServerConfiguration:
                 measurement["query"] = definition_measurement.query
                 measurement["refresh_rate"] = definition_measurement.refresh_rate
                 measurement["bucket"] = definition_measurement.bucket
+                if definition_measurement.save_raw:
+                    measurement["save_raw"] = True
+                if definition_measurement.create_timestamp:
+                    measurement["create_timestamp"] = True
+                if definition_measurement.conversion is not None:
+                    conversion = self._tomlkit.inline_table()
+                    conversion["type"] = definition_measurement.conversion.kind
+                    for (
+                        key,
+                        value,
+                    ) in definition_measurement.conversion.parameters.items():
+                        conversion[key] = value
+                    measurement["conversion"] = conversion
                 measurements.append(measurement)
             if measurements:
                 item["measurement"] = measurements

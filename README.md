@@ -85,6 +85,12 @@ token and may be committed with an experiment when its hardware configuration
 should be reproducible. See `server.example.toml` and the
 [step-by-step getting-started guide](docs/getting-started.md).
 
+TOML measurements may use validated `linear` or `steinhart_hart` conversions,
+save the unconverted value alongside the result, and request an explicit
+timestamp. Driver-specific settings cover supported options such as multimeter
+range, counter gate time, and NI-DAQ channels and limits. The dashboard preserves
+these advanced fields when an entry is edited.
+
 The server opens a compact runtime dashboard. Each registered instrument remains
 visible even when it is disconnected: green means recent successful activity,
 yellow means degraded or reconnecting, red means offline, and gray means that no
@@ -107,8 +113,15 @@ a Python source file.
 
 This keeps files such as `ble_server.py` valid. A project may use TOML for the
 standard server, Python for an advanced server, or keep both entry points. TUI
-measurement definitions intentionally do not reference Python functions; custom
-conversions stay explicit in Python.
+measurement definitions never reference arbitrary Python functions; conversions
+outside the built-in declarative types stay explicit in Python.
+
+When BlueLab is a submodule of an experiment containing its own `server.toml`,
+run that parent configuration from the experiment directory with:
+
+```console
+pixi run --manifest-path ./BlueLab/pixi.toml --environment runtime parent-server
+```
 
 Runtime diagnostics are written to `logs/bluelab.log`. The file rotates at
 approximately 2 MB and keeps three backups, so an unexpected dashboard or

@@ -138,11 +138,17 @@ class InstrumentEditor(EditorScreen):
             self.show_error("Hardware address is required for this driver.")
             return
         measurements = list(self.current.measurements) if self.current else []
+        settings = (
+            dict(self.current.settings)
+            if self.current and self.current.driver == driver
+            else {}
+        )
         self.dismiss_once(
             InstrumentDefinition(
                 name=name,
                 driver=driver,
                 address=address,
+                settings=settings,
                 measurements=measurements,
             )
         )
@@ -196,8 +202,8 @@ class MeasurementEditor(EditorScreen):
         if not query.strip():
             self.show_error("Instrument query is required.")
             return
-        if refresh_rate <= 0:
-            self.show_error("Interval must be greater than zero.")
+        if refresh_rate < 0:
+            self.show_error("Interval cannot be negative.")
             return
         if not bucket:
             self.show_error("InfluxDB bucket is required.")
@@ -208,6 +214,11 @@ class MeasurementEditor(EditorScreen):
                 query=query,
                 refresh_rate=refresh_rate,
                 bucket=bucket,
+                save_raw=self.current.save_raw if self.current else False,
+                create_timestamp=(
+                    self.current.create_timestamp if self.current else False
+                ),
+                conversion=self.current.conversion if self.current else None,
             )
         )
 

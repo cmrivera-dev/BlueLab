@@ -139,30 +139,27 @@ server stops.
 The correct query is instrument-specific. Consult the equipment programming
 manual or an existing BlueLab driver.
 
-## 7. Use Python for advanced behavior
+## 7. Add a declarative conversion
 
-The TUI deliberately stores data, not executable Python references. Use a Python
-server for custom constructor arguments, NI-DAQ channel layouts, new drivers, or
-conversion functions. For example, a linear photodiode calibration can be
-written as:
+BlueLab supports validated linear and Steinhart-Hart conversions directly in
+`server.toml`. For example, a photodiode voltage-to-power calibration is:
 
-```python
-def voltage_to_power(voltage):
-    return 0.00152 * voltage - 0.00000729
-
-
-photodiode.create_measurement(
-    "optical_power",
-    query="MEAS:VOLT?",
-    refresh_rate=0.5,
-    conv_function=voltage_to_power,
-    save_not_converted=True,
-)
+```toml
+conversion = { type = "linear", slope = 1.52e-3, offset = -7.29e-6 }
+save_raw = true
 ```
 
-With `save_not_converted=True`, BlueLab stores the converted measurement and an
-additional raw measurement named `optical_power_raw`. Calibration coefficients
-in this example are illustrative; use values established for your own sensor.
+With `save_raw = true`, BlueLab also stores `optical_power_raw`. Calibration
+coefficients in this example are illustrative; use values established for your
+own sensor. A thermistor may instead use:
+
+```toml
+conversion = { type = "steinhart_hart", a = 1.129241e-3, b = 2.341077e-4, c = 8.775468e-8 }
+```
+
+No conversion entry means the numeric instrument response is stored unchanged.
+Arbitrary Python functions are not loaded from TOML; genuinely custom behavior
+remains available through a Python-defined server.
 
 Python-created instruments and measurements appear in the same two panes and
 support runtime checks, reconnects, and pausing. Their definition is labeled
@@ -179,16 +176,25 @@ name = "temperature_dmm"
 driver = "hp34401a"
 address = "GPIB::22::INSTR"
 
+[instrument.settings]
+mode = "RES"
+range = 100000
+resolution = 0.1
+
 [[instrument.measurement]]
 name = "cell_resistance"
 query = "FETC?"
 refresh_rate = 1.0
 bucket = "Main"
+save_raw = true
+conversion = { type = "steinhart_hart", a = 1.129241e-3, b = 2.341077e-4, c = 8.775468e-8 }
 ```
 
 The dashboard updates this file after each successful structural edit. InfluxDB
 credentials remain in the separate ignored `config.json`. `server.toml` contains
-no token and may be committed when the setup should be reproducible.
+no token and may be committed when the setup should be reproducible. Advanced
+settings and conversions are preserved by the current TUI and edited directly
+in TOML.
 
 ## 9. Add more instruments in Python
 

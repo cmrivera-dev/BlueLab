@@ -23,6 +23,7 @@ configure = "python configure_hardware.py"
 
 [feature.runtime.tasks]
 server = "python instrument_server.py"
+parent-server = "python instrument_server.py --project-dir .."
 
 [feature.dev.dependencies]
 pytest = ">=8"

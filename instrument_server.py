@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2025-2026 Carlos RIVERA <https://cmrivera.dev/>
 # SPDX-License-Identifier: MPL-2.0
 
+import argparse
 import os
 import sys
 import platform
@@ -39,19 +40,21 @@ from tqdm import tqdm
 from pathlib import Path
 
 
-def main():
-    log_path = configure_runtime_logging(Path(__file__).resolve().parent / "logs")
+def main(project_dir=None):
+    blue_lab_dir = Path(__file__).resolve().parent
+    project_dir = Path(project_dir).resolve() if project_dir else blue_lab_dir
+    configuration = ServerConfiguration(project_dir / "server.toml")
+    influx_config = Path(configuration.influx_config)
+    if not influx_config.is_absolute():
+        influx_config = project_dir / influx_config
+
+    log_path = configure_runtime_logging(project_dir / "logs")
     print("Connecting to instruments. The dashboard will open when setup is complete.")
+    print(f"Server configuration: {configuration.path}")
+    print(f"InfluxDB configuration: {influx_config}")
     print(f"Runtime log: {log_path}")
 
-    Instrument.initialize_indluxdb(
-        str(Path(__file__).resolve().parent)  # Main file path
-        + "/config.json"
-    )
-
-    configuration = ServerConfiguration(
-        Path(__file__).resolve().parent / "server.toml"
-    )
+    Instrument.initialize_indluxdb(str(influx_config))
     instruments = configuration.load_instruments()
 
     # ╔═════════════════╗
@@ -91,5 +94,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
-
+    parser = argparse.ArgumentParser(description="Run a BlueLab instrument server")
+    parser.add_argument(
+        "--project-dir",
+        type=Path,
+        help="Directory containing server.toml (defaults to the BlueLab directory)",
+    )
+    arguments = parser.parse_args()
+    main(arguments.project_dir)

@@ -9,7 +9,11 @@ from textual.screen import Screen
 from textual.widgets import Input, Static
 
 from base.core import Instrument
-from base.server_config import InstrumentDefinition, MeasurementDefinition
+from base.server_config import (
+    ConversionDefinition,
+    InstrumentDefinition,
+    MeasurementDefinition,
+)
 from server_tui import HEALTH_CHECK_INTERVAL, ServerDashboard
 from tui_editors import ConfirmRemove, InstrumentEditor, MeasurementEditor
 
@@ -312,3 +316,45 @@ def test_measurement_editor_validates_and_submits_with_enter():
             assert app.result.name == "reading"
 
     asyncio.run(scenario())
+
+
+def test_editors_preserve_advanced_toml_fields():
+    async def instrument_scenario():
+        current = InstrumentDefinition(
+            "meter",
+            "hp34401a",
+            "GPIB::22::INSTR",
+            settings={"range": 100000, "resolution": 0.1},
+        )
+        app = EditorHost(InstrumentEditor(current))
+        async with app.run_test(size=(100, 30)) as pilot:
+            address = app.screen.query_one("#address", Input)
+            address.focus()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.result.settings == current.settings
+
+    async def measurement_scenario():
+        conversion = ConversionDefinition(
+            "linear",
+            {"slope": 1.5, "offset": -0.5},
+        )
+        current = MeasurementDefinition(
+            "power",
+            "READ?",
+            save_raw=True,
+            create_timestamp=True,
+            conversion=conversion,
+        )
+        app = EditorHost(MeasurementEditor(current))
+        async with app.run_test(size=(100, 35)) as pilot:
+            bucket = app.screen.query_one("#bucket", Input)
+            bucket.focus()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.result.save_raw
+            assert app.result.create_timestamp
+            assert app.result.conversion == conversion
+
+    asyncio.run(instrument_scenario())
+    asyncio.run(measurement_scenario())
