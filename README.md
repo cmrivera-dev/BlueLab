@@ -3,6 +3,8 @@
 BlueLab is a clone-and-run laboratory instrument server for controlling hardware,
 logging measurements to InfluxDB, and accepting real-time commands over ZeroMQ.
 
+![BlueLab runtime dashboard](docs/images/bluelab-dashboard.png)
+
 Originally developed as part of my PhD research on cesium microcell-based frequency references (thesis link coming soon!), BlueLab was used to control and characterize both a microwave atomic clock based on coherent population trapping (CPT) and an optical frequency reference operating at 459 nm. Its modular instrument-driver architecture allows users to adapt the framework to their own experimental setups and build custom instrument servers.
 
 > [!WARNING]
