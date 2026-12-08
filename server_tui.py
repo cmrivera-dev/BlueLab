@@ -304,7 +304,12 @@ class ServerDashboard(App[None]):
         self._last_request_text = "—"
 
     def compose(self) -> ComposeResult:
-        yield Static("BlueLab by Carlos RIVERA /  server status", id="title-bar")
+        yield Static(
+            "BlueLab by Carlos RIVERA | "
+            "[link='https://github.com/cmrivera-dev/BlueLab']"
+            "github.com/cmrivera-dev/BlueLab[/link] | server status",
+            id="title-bar",
+        )
         with Vertical(id="body"):
             with Horizontal(id="content"):
                 with Vertical(id="instruments-panel"):
