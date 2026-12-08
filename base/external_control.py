@@ -21,7 +21,8 @@ class NumpyArrayEncoder(json.JSONEncoder):
 
 
 class ExternalControl:
-    def __init__(self, instruments):
+    def __init__(self, instruments, address="tcp://*:8087"):
+        self.address = address
         self.main_context = zmq.Context()
         self.main_socket = None
         self._status_lock = threading.Lock()
@@ -34,7 +35,7 @@ class ExternalControl:
         self.measurements = {}  # Dictionary to hold the main thread
 
     def connect(self):
-        logger.info("Starting ZeroMQ server on port 8085")
+        logger.info("Starting ZeroMQ server on %s", self.address)
 
         # Recreate only the socket; keep the context and receive loop alive.
         if self.main_socket is not None:
@@ -46,10 +47,10 @@ class ExternalControl:
         self.main_socket = self.main_context.socket(zmq.REP)
         self.main_socket.setsockopt(zmq.LINGER, 0)
 
-        # self.main_socket.bind("tcp://127.0.0.1:8085") # force IPv4 loopback
-
-        self.main_socket.setsockopt(zmq.IPV6, 1)  # or: Enable IPv6
-        self.main_socket.bind("tcp://*:8085")
+        # For local IPv4 access only, use this in server.toml:
+        # external_control_address = "tcp://127.0.0.1:8087"
+        self.main_socket.setsockopt(zmq.IPV6, 1)  # or: Enable IPv6 (For network access)
+        self.main_socket.bind(self.address)
 
         self.main_socket.setsockopt(zmq.RCVTIMEO, 100)  # 0.1 s
         self._set_status("online")

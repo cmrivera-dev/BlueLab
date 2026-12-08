@@ -31,7 +31,6 @@ if platform.system() == "Windows":
     sys.coinit_flags = 2
 
 
-from base.core import Instrument
 from base.external_control import ExternalControl
 from base.runtime_logging import configure_runtime_logging
 from base.server_config import ServerConfiguration
@@ -44,23 +43,23 @@ def main(project_dir=None):
     blue_lab_dir = Path(__file__).resolve().parent
     project_dir = Path(project_dir).resolve() if project_dir else blue_lab_dir
     configuration = ServerConfiguration(project_dir / "server.toml")
-    influx_config = Path(configuration.influx_config)
-    if not influx_config.is_absolute():
-        influx_config = project_dir / influx_config
 
     log_path = configure_runtime_logging(project_dir / "logs")
     print("Connecting to instruments. The dashboard will open when setup is complete.")
     print(f"Server configuration: {configuration.path}")
-    print(f"InfluxDB configuration: {influx_config}")
+    print("InfluxDB configuration: server.toml")
+    configuration.initialize_influxdb()
     print(f"Runtime log: {log_path}")
 
-    Instrument.initialize_indluxdb(str(influx_config))
     instruments = configuration.load_instruments()
 
     # ╔═════════════════╗
     # ║ Exernal control ║
     # ╚═════════════════╝
-    external_control = ExternalControl(instruments)
+    external_control = ExternalControl(
+        instruments,
+        address=configuration.external_control_address,
+    )
     external_control.create_loop()
 
     # ╔════════════════╗

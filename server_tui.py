@@ -307,7 +307,7 @@ class ServerDashboard(App[None]):
         yield Static(
             "BlueLab by Carlos RIVERA | "
             "[link='https://github.com/cmrivera-dev/BlueLab']"
-            "github.com/cmrivera-dev/BlueLab[/link] | server status",
+            "github.com/cmrivera-dev/BlueLab[/link] | Server status",
             id="title-bar",
         )
         with Vertical(id="body"):

@@ -4,15 +4,15 @@ This guide walks through creating a small instrument server without assuming
 much Python experience. You will select your hardware dependencies, configure
 InfluxDB, add an instrument, define a measurement, and start the server.
 
-## The three configuration layers
+## The configuration layers
 
-BlueLab separates three different kinds of configuration:
+BlueLab separates two different kinds of configuration:
 
 1. `pixi run configure` selects the optional Python libraries required by your
    hardware.
-2. `config.json` contains the connection information for InfluxDB.
-3. `server.toml` defines instruments and measurements created through the TUI,
-   or a Python server defines advanced/custom behavior.
+2. `server.toml` contains the server address, InfluxDB connection information,
+   instruments, and measurements created through the TUI. A Python server can
+   define advanced/custom behavior instead.
 
 Selecting a driver does not create an instrument automatically. The server file
 is where you provide hardware addresses, commands, measurement names, sampling
@@ -51,37 +51,38 @@ NI-DAQmx, and FTDI D2XX drivers must be installed separately.
 
 ## 3. Configure InfluxDB
 
-Create your private configuration file.
+Create `server.toml` with the operational settings:
 
-On Windows PowerShell:
+```toml
+[server]
+external_control_address = "tcp://*:8087"
 
-```powershell
-Copy-Item config.example.json config.json
-```
-
-On Linux:
-
-```bash
-cp config.example.json config.json
-```
-
-Open `config.json` and replace the example values:
-
-```json
-{
-  "influxdb": {
-    "url": "http://localhost:8086",
-    "token": "your-influxdb-token",
-    "org": "your-influxdb-organization"
-  }
-}
+[influxdb]
+url = "http://localhost:8086"
+org = "your-influxdb-organization"
+token_env = "BLUELAB_INFLUXDB_TOKEN"
 ```
 
 Make sure the organization exists in InfluxDB and create every bucket referenced
 by your measurements, such as the `Main` bucket used in the examples below.
 
-Do not commit `config.json`; it may contain a private API token and is ignored by
-Git.
+Set the token environment variable before starting BlueLab. In PowerShell:
+
+```powershell
+$env:BLUELAB_INFLUXDB_TOKEN = "your-influxdb-token"
+```
+
+or on Linux:
+
+```bash
+export BLUELAB_INFLUXDB_TOKEN="your-influxdb-token"
+```
+
+The environment variable keeps the secret out of `server.toml`, so the file can
+be committed safely. A literal `token = "..."` is accepted instead of
+`token_env` for a private local configuration, but a file containing it must not
+be committed. TOML-managed and Python-defined servers use the same `[server]`
+and `[influxdb]` settings.
 
 ## 4. Start the dashboard
 
@@ -91,8 +92,8 @@ Run the standard server:
 pixi run server
 ```
 
-The first run may show an empty instrument pane. BlueLab creates `server.toml`
-when you save the first entry; you do not need to create the file manually.
+The first run may show an empty instrument pane. Instrument and measurement
+definitions are added to the `server.toml` created in the previous step.
 
 The left pane contains instruments. The right pane contains measurements for the
 selected instrument. Press `Tab` to switch panes. In either pane:
@@ -190,11 +191,10 @@ save_raw = true
 conversion = { type = "steinhart_hart", a = 1.129241e-3, b = 2.341077e-4, c = 8.775468e-8 }
 ```
 
-The dashboard updates this file after each successful structural edit. InfluxDB
-credentials remain in the separate ignored `config.json`. `server.toml` contains
-no token and may be committed when the setup should be reproducible. Advanced
-settings and conversions are preserved by the current TUI and edited directly
-in TOML.
+The dashboard updates this file after each successful structural edit. When the
+InfluxDB token is supplied through `token_env`, `server.toml` contains no secret
+and may be committed when the setup should be reproducible. Advanced settings
+and conversions are preserved by the current TUI and edited directly in TOML.
 
 ## 9. Add more instruments in Python
 
@@ -275,6 +275,7 @@ possible.
 
 ### Another computer cannot reach the server
 
-The ZeroMQ control server uses TCP port `8085`. Check the firewall and network
-route. Use BlueLab only on a trusted network or through a VPN; the current server
-does not provide authentication or encryption.
+Check `external_control_address` in the `[server]` section, then check the
+corresponding firewall rule and network route. Use BlueLab only on a trusted
+network or through a VPN; the current server does not provide authentication or
+encryption.

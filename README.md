@@ -8,7 +8,7 @@ logging measurements to InfluxDB, and accepting real-time commands over ZeroMQ.
 Originally developed as part of my PhD research on cesium microcell-based frequency references (thesis link coming soon!), BlueLab was used to control and characterize both a microwave atomic clock based on coherent population trapping (CPT) and an optical frequency reference operating at 459 nm. Its modular instrument-driver architecture allows users to adapt the framework to their own experimental setups and build custom instrument servers.
 
 > [!WARNING]
-> BlueLab controls physical hardware. Validate addresses, limits, commands, and emergency procedures before connecting real instruments. The current ZeroMQ server binds to all network interfaces on port `8085` without authentication or encryption. Use it only on a trusted network, behind a firewall or VPN, and never expose it directly to the public internet.
+> BlueLab controls physical hardware. Validate addresses, limits, commands, and emergency procedures before connecting real instruments. The example ZeroMQ configuration binds to all network interfaces without authentication or encryption. Use it only on a trusted network, behind a firewall or VPN, and never expose it directly to the public internet.
 
 ## Supported instruments
 
@@ -55,19 +55,31 @@ It changes only the `runtime` feature list in `pixi.toml`; the default core
 dependencies remain unchanged. Save (commit) the resulting `pixi.toml` when the
 hardware selection should be reproduced with a particular experiment.
 
-Create your local configuration (Windows):
+Create `server.toml` and add the server and InfluxDB settings:
+
+```toml
+[server]
+external_control_address = "tcp://*:8087"
+
+[influxdb]
+url = "http://localhost:8086"
+org = "your-influxdb-organization"
+token_env = "BLUELAB_INFLUXDB_TOKEN"
+```
+
+Set the referenced token for the current PowerShell session:
 
 ```powershell
-Copy-Item config.example.json config.json
+$env:BLUELAB_INFLUXDB_TOKEN = "your-influxdb-token"
 ```
 
-or Linux:
+or on Linux:
 
 ```bash
-cp config.example.json config.json
+export BLUELAB_INFLUXDB_TOKEN="your-influxdb-token"
 ```
 
-Set the InfluxDB URL, token, and organization in `config.json`, then check and start the server:
+Then check and start the server:
 
 ```console
 pixi run check
@@ -80,9 +92,12 @@ Press `Tab` to move to the measurement pane and use `a` again to add a query,
 sampling interval, and InfluxDB bucket. `e` edits the selected entry and `x`
 removes it after confirmation.
 
-These definitions are stored in `server.toml`. The file contains no InfluxDB
-token and may be committed with an experiment when its hardware configuration
-should be reproducible. See `server.example.toml` and the
+These definitions and operational settings are stored in `server.toml`. When
+`token_env` is used, the file contains no InfluxDB token and may be committed
+with an experiment when its setup should be reproducible. A literal `token`
+also works for private local files but must never be committed. Both TOML-managed
+and Python-defined servers read these operational settings from `server.toml`.
+See `server.example.toml` and the
 [step-by-step getting-started guide](docs/getting-started.md).
 
 TOML measurements may use validated `linear` or `steinhart_hart` conversions,

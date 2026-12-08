@@ -1,8 +1,12 @@
-# This file contains only instrument and measurement definitions.
-# InfluxDB credentials remain in config.json.
+# Keep secrets such as the InfluxDB token in environment variables.
 
 [server]
-influx_config = "config.json"
+external_control_address = "tcp://*:8087"
+
+[influxdb]
+url = "http://localhost:8086"
+org = "your-influxdb-organization"
+token_env = "BLUELAB_INFLUXDB_TOKEN"
 
 [[instrument]]
 name = "temperature_dmm"

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from base.conversions import build_conversion
 from base.server_config import (
     ConversionDefinition,
+    InfluxDBSettings,
     InstrumentDefinition,
     MeasurementDefinition,
     ServerConfiguration,
@@ -31,7 +32,12 @@ def test_steinhart_hart_conversion_matches_experiment_formula():
 def test_configuration_round_trip_preserves_advanced_fields(tmp_path):
     path = tmp_path / "server.toml"
     configuration = ServerConfiguration(path)
-    configuration.influx_config = "config_ble.json"
+    configuration.external_control_address = "tcp://127.0.0.1:8087"
+    configuration.influxdb = InfluxDBSettings(
+        url="http://localhost:8086",
+        org="laboratory",
+        token_env="BLUELAB_INFLUXDB_TOKEN",
+    )
     configuration.definitions = [
         InstrumentDefinition(
             name="meter",
@@ -57,8 +63,45 @@ def test_configuration_round_trip_preserves_advanced_fields(tmp_path):
     configuration.save()
 
     loaded = ServerConfiguration(path)
-    assert loaded.influx_config == "config_ble.json"
+    assert loaded.external_control_address == "tcp://127.0.0.1:8087"
+    assert loaded.influxdb == configuration.influxdb
     assert loaded.definitions == configuration.definitions
+
+
+def test_toml_influxdb_settings_resolve_environment_token(tmp_path, monkeypatch):
+    path = tmp_path / "server.toml"
+    configuration = ServerConfiguration(path)
+    configuration.influxdb = InfluxDBSettings(
+        url="http://localhost:8086",
+        org="laboratory",
+        token_env="BLUELAB_INFLUXDB_TOKEN",
+    )
+    configuration.save()
+
+    monkeypatch.setenv("BLUELAB_INFLUXDB_TOKEN", "secret-token")
+    loaded = ServerConfiguration(path)
+
+    assert loaded.influxdb is not None
+    assert loaded.influxdb.url == "http://localhost:8086"
+    assert loaded.influxdb.org == "laboratory"
+    assert loaded.influxdb.resolved_token() == "secret-token"
+    assert "secret-token" not in path.read_text(encoding="utf-8")
+
+
+def test_toml_influxdb_settings_accept_literal_token(tmp_path):
+    path = tmp_path / "server.toml"
+    configuration = ServerConfiguration(path)
+    configuration.influxdb = InfluxDBSettings(
+        url="http://localhost:8086",
+        org="laboratory",
+        token="literal-token",
+    )
+    configuration.save()
+
+    loaded = ServerConfiguration(path)
+
+    assert loaded.influxdb is not None
+    assert loaded.influxdb.resolved_token() == "literal-token"
 
 
 def test_driver_settings_are_applied(monkeypatch):

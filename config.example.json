@@ -1,7 +1,0 @@
-{
-    "influxdb": {
-        "url": "http://localhost:8086",
-        "token": "your-influxdb-token",
-        "org": "your-influxdb-organization"
-    }
-}

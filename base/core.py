@@ -6,8 +6,6 @@ from .influxDBWriter import InfluxDBWriter
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 import logging
-import re
-import json
 import threading
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -45,31 +43,8 @@ class Instrument(ABC):
     influxdb_client = None
 
     @classmethod
-    def initialize_indluxdb(cls, path):
-        result_dct = cls.load_config(None, path)
-        url = result_dct["influxdb"]["url"]
-        token = result_dct["influxdb"]["token"]
-        org = result_dct["influxdb"]["org"]
+    def initialize_influxdb(cls, url, token, org):
         cls.influxdb_client = InfluxDBWriter(url, token, org)
-
-    def load_config(self, config_path):
-        """Load configuration from a JSON file."""
-        try:
-            with open(config_path, "r") as f:
-                content = f.read()
-                # Remove comments only when they start a line or follow whitespace
-                content = re.sub(r"^\s*//.*", "", content, flags=re.MULTILINE)
-                content = "\n".join(
-                    line for line in content.splitlines() if line.strip()
-                )
-                config = json.loads(content)
-            return config
-        except FileNotFoundError:
-            raise FileNotFoundError(f"Configuration file not found: {config_path}")
-        except json.JSONDecodeError:
-            raise ValueError(
-                f"Invalid JSON format in configuration file: {config_path}"
-            )
 
     def __init__(self, name, id):
         self.name = name

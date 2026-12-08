@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from importlib import import_module
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -128,6 +129,28 @@ DRIVERS = {
 class ConversionDefinition:
     kind: str
     parameters: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
+class InfluxDBSettings:
+    url: str
+    org: str
+    token: str | None = None
+    token_env: str | None = None
+
+    def resolved_token(self) -> str:
+        if self.token:
+            return self.token
+        if self.token_env:
+            token = os.environ.get(self.token_env)
+            if token:
+                return token
+            raise ValueError(
+                f"InfluxDB token environment variable {self.token_env!r} is not set"
+            )
+        raise ValueError(
+            "The [influxdb] table requires either 'token' or 'token_env'"
+        )
 
 
 @dataclass
@@ -275,7 +298,8 @@ class ServerConfiguration:
             ) from error
         self._tomlkit = tomlkit
         self.path = Path(path)
-        self.influx_config = "config.json"
+        self.external_control_address = "tcp://*:8087"
+        self.influxdb: InfluxDBSettings | None = None
         self.definitions: list[InstrumentDefinition] = []
         self._document = tomlkit.document()
         if not self.path.exists():
@@ -291,7 +315,21 @@ class ServerConfiguration:
         if self.path.exists():
             self._document = self._tomlkit.parse(self.path.read_text(encoding="utf-8"))
         server = self._document.get("server", {})
-        self.influx_config = str(server.get("influx_config", "config.json"))
+        self.external_control_address = str(
+            server.get("external_control_address", "tcp://*:8087")
+        )
+        influxdb = self._document.get("influxdb")
+        if influxdb is not None:
+            self.influxdb = InfluxDBSettings(
+                url=str(influxdb.get("url", "")),
+                org=str(influxdb.get("org", "")),
+                token=(str(influxdb["token"]) if influxdb.get("token") else None),
+                token_env=(
+                    str(influxdb["token_env"])
+                    if influxdb.get("token_env")
+                    else None
+                ),
+            )
         for item in self._document.get("instrument", []):
             measurements = []
             for measurement in item.get("measurement", []):
@@ -331,7 +369,31 @@ class ServerConfiguration:
             )
         self._validate()
 
+    def initialize_influxdb(self) -> None:
+        if self.influxdb is None:
+            raise ValueError("server.toml requires an [influxdb] table")
+        Instrument.initialize_influxdb(
+            self.influxdb.url,
+            self.influxdb.resolved_token(),
+            self.influxdb.org,
+        )
+
     def _validate(self) -> None:
+        if not self.external_control_address:
+            raise ValueError("external_control_address cannot be empty")
+        if self.influxdb is not None:
+            if not self.influxdb.url:
+                raise ValueError("The [influxdb] table requires 'url'")
+            if not self.influxdb.org:
+                raise ValueError("The [influxdb] table requires 'org'")
+            if not self.influxdb.token and not self.influxdb.token_env:
+                raise ValueError(
+                    "The [influxdb] table requires either 'token' or 'token_env'"
+                )
+            if self.influxdb.token and self.influxdb.token_env:
+                raise ValueError(
+                    "The [influxdb] table cannot define both 'token' and 'token_env'"
+                )
         names = [definition.name for definition in self.definitions]
         if len(names) != len(set(names)):
             raise ValueError("Instrument names in server.toml must be unique")
@@ -474,8 +536,19 @@ class ServerConfiguration:
 
     def save(self) -> None:
         server = self._tomlkit.table()
-        server["influx_config"] = self.influx_config
+        server["external_control_address"] = self.external_control_address
         self._document["server"] = server
+        if self.influxdb is not None:
+            influxdb = self._tomlkit.table()
+            influxdb["url"] = self.influxdb.url
+            influxdb["org"] = self.influxdb.org
+            if self.influxdb.token_env:
+                influxdb["token_env"] = self.influxdb.token_env
+            elif self.influxdb.token:
+                influxdb["token"] = self.influxdb.token
+            self._document["influxdb"] = influxdb
+        else:
+            self._document.pop("influxdb", None)
         instruments = self._tomlkit.aot()
         for definition in self.definitions:
             item = self._tomlkit.table()
