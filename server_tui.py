@@ -48,19 +48,26 @@ HEALTH_CHECK_INTERVAL = 60
 
 
 STATE_STYLES = {
-    "online": ("●", "bold #3fb950"),
-    "degraded": ("●", "bold #d29922"),
-    "reconnecting": ("◐", "bold #d29922"),
-    "offline": ("●", "bold #f85149"),
-    "idle": ("○", "#8b949e"),
-    "paused": ("Ⅱ", "bold #8b949e"),
+    "online": ("●", "online", "bold #3fb950"),
+    "degraded": ("●", "in error", "bold #d29922"),
+    "reconnecting": ("◐", "retrying", "bold #d29922"),
+    "offline": ("●", "offline", "bold #f85149"),
+    "idle": ("○", "idle", "#8b949e"),
+    "paused": ("Ⅱ", "paused", "bold #8b949e"),
 }
 
 
+def displayed_state(state: str) -> str:
+    return STATE_STYLES.get(state, ("○", state, "#8b949e"))[1]
+
+
 def state_label(state: str) -> Text:
-    marker, style = STATE_STYLES.get(state, ("○", "#8b949e"))
+    marker, name, style = STATE_STYLES.get(
+        state,
+        ("○", state, "#8b949e"),
+    )
     label = Text()
-    label.append(f"{marker} {state}", style=style)
+    label.append(f"{marker} {name}", style=style)
     return label
 
 
@@ -105,6 +112,28 @@ def bounded_column_width(
         [cell_len(header), *(cell_len(str(value)) for value in values)],
     )
     return min(maximum, max(minimum, longest))
+
+
+def resize_column(
+    table: DataTable,
+    key: str,
+    header: str,
+    values,
+    *,
+    minimum: int,
+    maximum: int,
+) -> None:
+    width = bounded_column_width(
+        header,
+        values,
+        minimum=minimum,
+        maximum=maximum,
+    )
+    for column in table.ordered_columns:
+        if column.key.value == key and column.width != width:
+            column.width = width
+            table.refresh(layout=True)
+            return
 
 
 class PaneTable(DataTable):
@@ -164,7 +193,7 @@ class ServerDashboard(App[None]):
 
     #body {
         height: 1fr;
-        margin: 1;
+        margin: 0 1;
     }
 
     #content {
@@ -194,8 +223,15 @@ class ServerDashboard(App[None]):
 
     #details-panel {
         width: 1fr;
-        height: 10;
-        margin-top: 1;
+        height: 6;
+        padding: 0 1;
+        border: solid #30363d;
+        border-title-color: #58a6ff;
+    }
+
+    #summary-panel {
+        width: 1fr;
+        height: 5;
         padding: 0 1;
         border: solid #30363d;
         border-title-color: #58a6ff;
@@ -219,29 +255,14 @@ class ServerDashboard(App[None]):
         text-style: bold;
     }
 
-    #instrument-detail {
-        height: 5;
-    }
-
-    #runtime-summary, #control-status {
+    #instrument-detail, #runtime-summary, #control-status {
         height: auto;
-    }
-
-    #runtime-summary {
-        margin-top: 1;
     }
 
     #actions {
         dock: bottom;
-        height: 3;
-        background: #161b22;
-    }
-
-    #action-context {
         height: 1;
-        padding: 0 1;
-        color: #58a6ff;
-        text-style: bold;
+        background: #161b22;
     }
 
     #action-buttons {
@@ -253,7 +274,7 @@ class ServerDashboard(App[None]):
         width: 12;
         min-width: 0;
         height: 1;
-        margin: 0;
+        margin: 0 1 0 0;
         border: none;
         background: #30363d;
         color: #f0f6fc;
@@ -328,13 +349,13 @@ class ServerDashboard(App[None]):
                     )
             with Vertical(id="details-panel"):
                 yield Static("No instrument selected.", id="instrument-detail")
+            with Vertical(id="summary-panel"):
                 yield Static("Server starting…", id="runtime-summary")
                 yield Static(
                     "External control not configured.",
                     id="control-status",
                 )
         with Vertical(id="actions"):
-            yield Static("", id="action-context")
             with Horizontal(id="action-buttons"):
                 yield ActionButton("Add (a)", id="add-entry", compact=True, flat=True)
                 yield ActionButton("Edit (e)", id="edit-entry", compact=True, flat=True)
@@ -350,7 +371,10 @@ class ServerDashboard(App[None]):
     def on_mount(self) -> None:
         self.query_one("#instruments-panel", Vertical).border_title = "Instruments"
         self.query_one("#measurements-panel", Vertical).border_title = "Measurements"
-        self.query_one("#details-panel", Vertical).border_title = "Details"
+        self.query_one("#details-panel", Vertical).border_title = (
+            "Details - Instrument"
+        )
+        self.query_one("#summary-panel", Vertical).border_title = "Summary"
         table = self.query_one("#instrument-table", DataTable)
         self._rebuild_instrument_table()
         self._sync_measurement_table(force=True)
@@ -373,6 +397,17 @@ class ServerDashboard(App[None]):
             if refresh_last_seen:
                 last_seen = activity_age(snapshot.last_activity)
                 self._last_seen_text[id(instrument)] = last_seen
+        resize_column(
+            table,
+            "state",
+            "State",
+            (
+                state_label(instrument.status_snapshot().state).plain
+                for instrument in self.instruments
+            ),
+            minimum=5,
+            maximum=12,
+        )
         self._sync_measurement_table()
         self._update_detail()
         self._update_action_buttons()
@@ -385,14 +420,18 @@ class ServerDashboard(App[None]):
         names = [instrument.name for instrument in self.instruments]
         types = [instrument_type_name(instrument) for instrument in self.instruments]
         addresses = [str(instrument.id or "—") for instrument in self.instruments]
+        states = [
+            state_label(instrument.status_snapshot().state).plain
+            for instrument in self.instruments
+        ]
         table.add_column(
             "State",
             key="state",
             width=bounded_column_width(
                 "State",
-                ("◐ reconnecting",),
-                minimum=10,
-                maximum=14,
+                states,
+                minimum=5,
+                maximum=12,
             ),
         )
         table.add_column(
@@ -401,7 +440,7 @@ class ServerDashboard(App[None]):
             width=bounded_column_width(
                 "Instrument",
                 names,
-                minimum=12,
+                minimum=10,
                 maximum=28,
             ),
         )
@@ -411,7 +450,7 @@ class ServerDashboard(App[None]):
             width=bounded_column_width(
                 "Type",
                 types,
-                minimum=12,
+                minimum=4,
                 maximum=28,
             ),
         )
@@ -421,7 +460,7 @@ class ServerDashboard(App[None]):
             width=bounded_column_width(
                 "Address",
                 addresses,
-                minimum=16,
+                minimum=7,
                 maximum=42,
             ),
         )
@@ -458,8 +497,8 @@ class ServerDashboard(App[None]):
                 key="state",
                 width=bounded_column_width(
                     "State",
-                    ("running", "stopped"),
-                    minimum=9,
+                    (measurement_state(item) for _, item in entries),
+                    minimum=5,
                     maximum=10,
                 ),
             )
@@ -469,7 +508,7 @@ class ServerDashboard(App[None]):
                 width=bounded_column_width(
                     "Measurement",
                     names,
-                    minimum=12,
+                    minimum=11,
                     maximum=28,
                 ),
             )
@@ -479,7 +518,7 @@ class ServerDashboard(App[None]):
                 width=bounded_column_width(
                     "Query",
                     queries,
-                    minimum=12,
+                    minimum=5,
                     maximum=36,
                 ),
             )
@@ -489,7 +528,7 @@ class ServerDashboard(App[None]):
                 width=bounded_column_width(
                     "Every",
                     intervals,
-                    minimum=7,
+                    minimum=5,
                     maximum=12,
                 ),
             )
@@ -514,6 +553,17 @@ class ServerDashboard(App[None]):
                     "state",
                     measurement_state(measurement),
                 )
+            resize_column(
+                table,
+                "state",
+                "State",
+                (
+                    measurement_state(measurement)
+                    for measurement in instrument.measurements.values()
+                ),
+                minimum=5,
+                maximum=10,
+            )
 
     def _selected_instrument(self) -> Instrument | None:
         table = self.query_one("#instrument-table", DataTable)
@@ -543,7 +593,6 @@ class ServerDashboard(App[None]):
         pause_button = self.query_one("#pause", Button)
         busy = snapshot.state == "reconnecting"
         reconnect_button.disabled = not snapshot.reconnect_supported or busy
-        error = snapshot.last_error or "None"
         last_seen = self._last_seen_text.get(
             id(instrument),
             activity_age(snapshot.last_activity),
@@ -581,15 +630,17 @@ class ServerDashboard(App[None]):
             return
         pause_button.disabled = False
         pause_button.label = "Resume (p)" if snapshot.paused else "Pause (p)"
-        detail.update(
+        details = (
             f"Name: {instrument.name} | Type: {instrument_type_name(instrument)} | "
             f"Source: {source}\n"
             f"Address: {instrument.id or '—'}\n"
-            f"State: {snapshot.state} | Last seen: {last_seen} | "
+            f"State: {displayed_state(snapshot.state)} | Last seen: {last_seen} | "
             f"Reconnect attempts: {snapshot.reconnect_attempts}/"
-            f"{snapshot.max_reconnect_attempts}\n"
-            f"Last error: {error}"
+            f"{snapshot.max_reconnect_attempts}"
         )
+        if snapshot.last_error:
+            details += f"\nLast error: {snapshot.last_error}"
+        detail.update(details)
 
     def _update_action_buttons(self) -> None:
         instrument = self._selected_instrument()
@@ -608,34 +659,28 @@ class ServerDashboard(App[None]):
         self.query_one("#add-entry", Button).disabled = not can_add
         self.query_one("#edit-entry", Button).disabled = not can_modify
         self.query_one("#remove-entry", Button).disabled = not can_modify
-        if self._active_pane == "measurement":
-            target = instrument.name if instrument is not None else "no instrument"
-            context = f"MEASUREMENT actions for {target}"
-            controls = "Measurement control: Pause · Instrument control: Reconnect"
-        else:
-            context = "INSTRUMENT actions"
-            controls = "Instrument controls: Reconnect · Pause"
-        self.query_one("#action-context", Static).update(
-            f"{context}: Add (a) · Edit (e) · Remove (x)    |    {controls}"
-        )
 
     def _update_runtime_status(self, *, refresh_activity_ages: bool) -> None:
         states = [instrument.status_snapshot().state for instrument in self.instruments]
         online = states.count("online")
         offline = states.count("offline")
-        degraded = states.count("degraded")
+        in_error = states.count("degraded")
         reconnecting = states.count("reconnecting")
+        idle = states.count("idle")
         paused_instruments = states.count("paused")
-        paused_measurements = sum(
-            measurement.get("paused", False)
+        measurement_states = [
+            measurement_state(measurement)
             for instrument in self.instruments
             for measurement in instrument.measurements.values()
-        )
+        ]
         self.query_one("#runtime-summary", Static).update(
-            f"Server — instruments: {len(states)} | online: {online} | "
-            f"offline: {offline} | degraded: {degraded} | "
-            f"retrying: {reconnecting} | paused: {paused_instruments} instruments, "
-            f"{paused_measurements} measurements"
+            f"Instruments: {len(states)} | online: {online} | offline: {offline} | "
+            f"in error: {in_error} | retrying: {reconnecting} | "
+            f"paused: {paused_instruments} | idle: {idle}\n"
+            f"Measurements: {len(measurement_states)} | "
+            f"running: {measurement_states.count('running')} | "
+            f"stopped: {measurement_states.count('stopped')} | "
+            f"paused: {measurement_states.count('paused')}"
         )
 
         target = self.query_one("#control-status", Static)
@@ -708,11 +753,17 @@ class ServerDashboard(App[None]):
             measurement_panel.add_class("active-pane")
             instrument_panel.border_title = "Instruments"
             measurement_panel.border_title = "▶ MEASUREMENTS — ACTIVE"
+            self.query_one("#details-panel", Vertical).border_title = (
+                "Details - Measurements"
+            )
         else:
             measurement_panel.remove_class("active-pane")
             instrument_panel.add_class("active-pane")
             measurement_panel.border_title = "Measurements"
             instrument_panel.border_title = "▶ INSTRUMENTS — ACTIVE"
+            self.query_one("#details-panel", Vertical).border_title = (
+                "Details - Instrument"
+            )
         self._update_detail()
         self._update_action_buttons()
 

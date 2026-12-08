@@ -5,8 +5,9 @@ import asyncio
 import time
 
 from textual.app import App
+from textual.containers import Vertical
 from textual.screen import Screen
-from textual.widgets import Input, Static
+from textual.widgets import DataTable, Input, Static
 
 from base.core import Instrument
 from base.server_config import (
@@ -92,6 +93,34 @@ def stop_instrument(instrument):
 
 def test_health_check_interval_is_one_minute():
     assert HEALTH_CHECK_INTERVAL == 60
+
+
+def test_details_summary_and_columns_follow_the_active_pane():
+    async def scenario():
+        app, instrument = make_dashboard()
+        try:
+            async with app.run_test(size=(120, 35)) as pilot:
+                details = app.query_one("#details-panel", Vertical)
+                summary = app.query_one("#summary-panel", Vertical)
+                runtime_summary = app.query_one("#runtime-summary", Static)
+                instrument_table = app.query_one("#instrument-table", DataTable)
+                measurement_table = app.query_one("#measurement-table", DataTable)
+
+                assert details.border_title == "Details - Instrument"
+                assert summary.border_title == "Summary"
+                assert runtime_summary.parent is summary
+                summary_text = str(runtime_summary.render())
+                assert "Instruments:" in summary_text
+                assert "Measurements:" in summary_text
+                assert instrument_table.ordered_columns[0].width <= 9
+                assert measurement_table.ordered_columns[0].width == len("running")
+
+                await pilot.press("tab")
+                assert details.border_title == "Details - Measurements"
+        finally:
+            stop_instrument(instrument)
+
+    asyncio.run(scenario())
 
 
 def test_add_and_edit_target_the_active_pane():
