@@ -45,6 +45,7 @@ else:  # Direct execution from a cloned BlueLab directory.
 logger = logging.getLogger(__name__)
 
 HEALTH_CHECK_INTERVAL = 60
+INFLUXDB_HEALTH_INTERVAL = 30
 
 
 STATE_STYLES = {
@@ -239,7 +240,7 @@ class ServerDashboard(App[None]):
 
     #summary-panel {
         width: 1fr;
-        height: 5;
+        height: 6;
         padding: 0 1;
         border: solid #30363d;
         border-title-color: #58a6ff;
@@ -263,8 +264,14 @@ class ServerDashboard(App[None]):
         text-style: bold;
     }
 
-    #instrument-detail, #runtime-summary, #control-status {
+    #instrument-detail, #runtime-summary, #influxdb-status, #control-status {
         height: auto;
+    }
+
+    #influxdb-status {
+        height: 1;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
 
     #actions {
@@ -317,12 +324,14 @@ class ServerDashboard(App[None]):
         external_control=None,
         configuration: ServerConfiguration | None = None,
         load_instruments: bool = False,
+        influxdb=None,
     ) -> None:
         super().__init__()
         self.instruments: list[Instrument] = (
             instruments if isinstance(instruments, list) else list(instruments)
         )
         self.external_control = external_control
+        self.influxdb = influxdb
         self.configuration = configuration
         self._loading = load_instruments
         self._loading_cancelled = threading.Event()
@@ -337,13 +346,16 @@ class ServerDashboard(App[None]):
         self._started_at = monotonic()
         self._last_retry: dict[int, float] = {}
         self._last_health_check: dict[int, float] = {}
+        self._last_influx_check = self._started_at - INFLUXDB_HEALTH_INTERVAL
         self._active_reconnects: set[int] = set()
         self._active_health_checks: set[int] = set()
+        self._influx_check_active = False
         self._worker_lock = threading.Lock()
         self._configuration_lock = threading.Lock()
         self._last_seen_refresh = 0.0
         self._last_seen_text: dict[int, str] = {}
         self._last_request_text = "—"
+        self._last_influx_check_text = "—"
 
     def compose(self) -> ComposeResult:
         yield Static(
@@ -379,6 +391,7 @@ class ServerDashboard(App[None]):
                 yield Static("No instrument selected.", id="instrument-detail")
             with Vertical(id="summary-panel"):
                 yield Static("Server starting…", id="runtime-summary")
+                yield Static("InfluxDB: checking", id="influxdb-status")
                 yield Static(
                     "External control not configured.",
                     id="control-status",
@@ -823,6 +836,21 @@ class ServerDashboard(App[None]):
             f"paused: {measurement_states.count('paused')}"
         )
 
+        influx_target = self.query_one("#influxdb-status", Static)
+        if self.influxdb is None:
+            influx_target.update("InfluxDB: not configured")
+        else:
+            influx_snapshot = self.influxdb.status_snapshot()
+            if refresh_activity_ages:
+                self._last_influx_check_text = activity_age(
+                    influx_snapshot["last_check"]
+                )
+            influx_target.update(
+                f"InfluxDB: {influx_snapshot['state']} | "
+                f"last check: {self._last_influx_check_text} | "
+                f"error: {influx_snapshot['last_error'] or 'none'}"
+            )
+
         target = self.query_one("#control-status", Static)
         if self.external_control is None:
             target.update("ZeroMQ: not configured")
@@ -837,9 +865,15 @@ class ServerDashboard(App[None]):
         )
 
     def _schedule_background_actions(self) -> None:
+        now = monotonic()
+        if (
+            self.influxdb is not None
+            and now - self._last_influx_check >= INFLUXDB_HEALTH_INTERVAL
+        ):
+            self._last_influx_check = now
+            self._start_influxdb_health_check()
         if self._loading:
             return
-        now = monotonic()
         for instrument in self.instruments:
             key = id(instrument)
             snapshot = instrument.status_snapshot()
@@ -1309,6 +1343,30 @@ class ServerDashboard(App[None]):
             daemon=True,
         ).start()
 
+    def _start_influxdb_health_check(self) -> None:
+        health_check = getattr(self.influxdb, "health_check", None)
+        if not callable(health_check):
+            return
+        with self._worker_lock:
+            if self._influx_check_active:
+                return
+            self._influx_check_active = True
+
+        def check() -> None:
+            try:
+                health_check()
+            except Exception:
+                logger.exception("Unexpected InfluxDB health-check failure")
+            finally:
+                with self._worker_lock:
+                    self._influx_check_active = False
+
+        threading.Thread(
+            target=check,
+            name="health-influxdb",
+            daemon=True,
+        ).start()
+
 
 def run_dashboard(
     instruments,
@@ -1324,6 +1382,7 @@ def run_dashboard(
             external_control,
             configuration,
             load_instruments=load_instruments,
+            influxdb=Instrument.influxdb_client,
         ).run()
     except Exception:
         logger.exception("Server dashboard stopped because of an unhandled error")
