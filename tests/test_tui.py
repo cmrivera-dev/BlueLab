@@ -7,7 +7,7 @@ import time
 from textual.app import App
 from textual.containers import Vertical
 from textual.screen import Screen
-from textual.widgets import DataTable, Input, Static
+from textual.widgets import Button, DataTable, Input, Static
 
 from base.core import Instrument
 from base.server_config import (
@@ -103,6 +103,7 @@ def test_details_summary_and_columns_follow_the_active_pane():
                 details = app.query_one("#details-panel", Vertical)
                 summary = app.query_one("#summary-panel", Vertical)
                 runtime_summary = app.query_one("#runtime-summary", Static)
+                reconnect_button = app.query_one("#reconnect", Button)
                 instrument_table = app.query_one("#instrument-table", DataTable)
                 measurement_table = app.query_one("#measurement-table", DataTable)
 
@@ -112,6 +113,14 @@ def test_details_summary_and_columns_follow_the_active_pane():
                 summary_text = str(runtime_summary.render())
                 assert "Instruments:" in summary_text
                 assert "Measurements:" in summary_text
+                assert "stopped" not in summary_text
+                assert str(reconnect_button.label) == "Reconnect (r)"
+                assert reconnect_button.styles.width.value == 16
+                assert (
+                    reconnect_button.size.width
+                    - 2 * reconnect_button.styles.line_pad
+                    >= len(str(reconnect_button.label))
+                )
                 assert instrument_table.ordered_columns[0].width <= 9
                 assert measurement_table.ordered_columns[0].width == len("running")
 

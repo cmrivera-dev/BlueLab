@@ -94,8 +94,6 @@ def instrument_type_name(instrument: Instrument) -> str:
 
 
 def measurement_state(measurement: dict) -> str:
-    if not measurement["is_measuring"] or measurement["thread"] is None:
-        return "stopped"
     if measurement.get("paused", False):
         return "paused"
     return "running"
@@ -295,6 +293,10 @@ class ServerDashboard(App[None]):
         background: #161b22;
         color: #484f58;
         text-style: none;
+    }
+
+    #reconnect {
+        width: 16;
     }
 
     """
@@ -617,7 +619,7 @@ class ServerDashboard(App[None]):
             conversion = measurement.get("conversion_type")
             if conversion is None and measurement.get("has_conversion"):
                 conversion = "python"
-            pause_button.disabled = state == "stopped"
+            pause_button.disabled = False
             pause_button.label = "Resume (p)" if state == "paused" else "Pause (p)"
             detail.update(
                 f"Instrument: {instrument.name} | Source: {source}\n"
@@ -679,7 +681,6 @@ class ServerDashboard(App[None]):
             f"paused: {paused_instruments} | idle: {idle}\n"
             f"Measurements: {len(measurement_states)} | "
             f"running: {measurement_states.count('running')} | "
-            f"stopped: {measurement_states.count('stopped')} | "
             f"paused: {measurement_states.count('paused')}"
         )
 
@@ -1059,7 +1060,7 @@ class ServerDashboard(App[None]):
             return
         if self._active_pane == "measurement":
             measurement = self._selected_measurement()
-            if measurement is None or measurement_state(measurement) == "stopped":
+            if measurement is None:
                 return
             name = measurement["measurement"]
             if measurement.get("paused", False):
