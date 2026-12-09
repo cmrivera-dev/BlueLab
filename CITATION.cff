@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "BlueLab"
+type: software
+authors:
+  - family-names: "Rivera-Aguilar"
+    given-names: "Carlos Manuel"
+    orcid: "https://orcid.org/0009-0009-3904-4258"
+repository-code: "https://github.com/cmrivera-dev/BlueLab"
+abstract: "A modular laboratory instrument control and data acquisition framework."
+keywords:
+  - laboratory automation
+  - instrument control
+  - data acquisition
+  - experimental physics
+  - frequency metrology
