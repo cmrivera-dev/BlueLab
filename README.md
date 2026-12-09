@@ -1,7 +1,6 @@
 # BlueLab
 
-BlueLab is a clone-and-run laboratory instrument server for controlling hardware,
-logging measurements to InfluxDB, and accepting real-time commands over ZeroMQ.
+BlueLab is a clone-and-run laboratory instrument server for controlling hardware, logging measurements to InfluxDB, and accepting real-time commands over ZeroMQ.
 
 ![BlueLab runtime dashboard](docs/images/bluelab-dashboard.svg)
 
@@ -46,14 +45,7 @@ pixi install
 pixi run configure
 ```
 
-The configurator opens a terminal interface. Use the arrow keys and Space, or
-click with the mouse, to select only the hardware support required by your
-experiment, then choose **Apply**. Run it again at any time to add or remove
-drivers; Pixi synchronizes the runtime environment and uninstalls packages that
-are no longer required.
-It changes only the `runtime` feature list in `pixi.toml`; the default core
-dependencies remain unchanged. Save (commit) the resulting `pixi.toml` when the
-hardware selection should be reproduced with a particular experiment.
+The configurator opens a terminal interface. Use the arrow keys and Space, or click with the mouse, to select only the hardware support required by your experiment, then choose **Apply**. Run it again at any time to add or remove drivers; Pixi synchronizes the runtime environment and uninstalls packages that are no longer required. It changes only the `runtime` feature list in `pixi.toml`; the default core dependencies remain unchanged. Save (commit) the resulting `pixi.toml` when the hardware selection should be reproduced with a particular experiment.
 
 Create `server.toml` and add the server and InfluxDB settings:
 
@@ -86,70 +78,31 @@ pixi run check
 pixi run server
 ```
 
-The server can start with no instruments. In the dashboard, use `a` to add an
-instrument, enter its unique name and hardware address, and select its driver.
-Press `Tab` to move to the measurement pane and use `a` again to add a query,
-sampling interval, and InfluxDB bucket. `e` edits the selected entry and `x`
-removes it after confirmation.
+The server can start with no instruments. In the dashboard, use `a` to add an instrument, enter its unique name and hardware address, and select its driver. Press `Tab` to move to the measurement pane and use `a` again to add a query, sampling interval, and InfluxDB bucket. `e` edits the selected entry and `x` removes it after confirmation.
 
-These definitions and operational settings are stored in `server.toml`. When
-`token_env` is used, the file contains no InfluxDB token and may be committed
-with an experiment when its setup should be reproducible. A literal `token`
-also works for private local files but must never be committed. Both TOML-managed
-and Python-defined servers read these operational settings from `server.toml`.
-See `server.example.toml` and the
-[step-by-step getting-started guide](docs/getting-started.md).
+These definitions and operational settings are stored in `server.toml`. When `token_env` is used, the file contains no InfluxDB token and may be committed with an experiment when its setup should be reproducible. A literal `token` also works for private local files but must never be committed. The standard server reads these settings from `server.toml`; a custom Python server can use the same `ServerConfiguration` helper when needed. See the [example configuration](server.example.toml) and the [step-by-step getting-started guide](docs/getting-started.md).
 
-TOML measurements may use validated `linear` or `steinhart_hart` conversions,
-save the unconverted value alongside the result, and request an explicit
-timestamp. Driver-specific settings cover supported options such as multimeter
-range, counter gate time, and NI-DAQ channels and limits. The dashboard preserves
-these advanced fields when an entry is edited.
+TOML measurements may use validated `linear` or `steinhart_hart` conversions, save the unconverted value alongside the result, and request an explicit timestamp. Driver-specific settings cover supported options such as multimeter range, counter gate time, and NI-DAQ channels and limits. The dashboard preserves these advanced fields when an entry is edited.
 
-The server opens its compact runtime dashboard. A startup progress
-bar is shown while instruments connect, and each instrument appears as soon as
-its setup attempt finishes. Controls remain disabled until loading completes;
-an unavailable instrument is shown offline without preventing later instruments
-from loading. Green means recent successful activity, yellow means in error or
-retrying, red means offline, and gray means that no communication has occurred
-yet. The left pane lists instruments and the right pane lists measurements for
-the selected instrument. Use the arrow keys or
-`j`/`k` to move and `Tab` to switch panes. Press `p` to pause or resume the
-selected instrument or measurement, depending on the active pane. Press `r` to
-reconnect the selected instrument and restart its retry counter. Automatic retry
-stops after five failures, idle connection checks run once per minute, `R`
-retries all offline instruments manually, and `q` closes the dashboard.
+The server opens its compact runtime dashboard. A startup progress bar is shown while instruments connect, and each instrument appears as soon as its setup attempt finishes. Controls remain disabled until loading completes; an unavailable instrument is shown offline without preventing later instruments from loading. Green means recent successful activity, yellow means in error or retrying, red means offline, and gray means that no communication has occurred yet. The left pane lists instruments and the right pane lists measurements for the selected instrument. Use the arrow keys or `j`/`k` to move and `Tab` to switch panes. Press `p` to pause or resume the selected instrument or measurement, depending on the active pane. Press `r` to reconnect the selected instrument and restart its retry counter. Automatic retry stops after five failures, idle connection checks run once per minute, `R` retries all offline instruments manually, and `q` closes the dashboard.
 
 ## Python-defined servers
 
-Python remains supported for instrument-specific setup, custom drivers, and
-conversion functions. A Python server creates its instruments and measurements
-normally, then passes them to `run_dashboard()`. They appear in both dashboard
-panes and retain all runtime controls, but their definitions are marked as
-Python-owned and cannot be structurally edited by the TUI. BlueLab never rewrites
-a Python source file.
+Python remains supported for instrument-specific setup, custom drivers, and conversion functions. A Python server creates its instruments and measurements normally, then passes them to `run_dashboard()`. They appear in both dashboard panes and retain all runtime controls, but their definitions are marked as Python-owned and cannot be structurally edited by the TUI. BlueLab never rewrites a Python source file.
 
-This keeps files such as `ble_server.py` valid. A project may use TOML for the
-standard server, Python for an advanced server, or keep both entry points. TUI
-measurement definitions never reference arbitrary Python functions; conversions
-outside the built-in declarative types stay explicit in Python.
+This keeps files such as `ble_server.py` valid. A project may use TOML for the standard server, Python for an advanced server, or keep both entry points. TUI measurement definitions never reference arbitrary Python functions; conversions outside the built-in declarative types stay explicit in Python.
 
-When BlueLab is a submodule of an experiment containing its own `server.toml`,
-run that parent configuration from the experiment directory with:
+When BlueLab is a submodule of an experiment containing its own `server.toml`, run that parent configuration from the experiment directory with:
 
 ```console
 pixi run --manifest-path ./BlueLab/pixi.toml --environment runtime parent-server
 ```
 
-Runtime diagnostics are written to `logs/bluelab.log`. The file rotates at
-approximately 2 MB and keeps three backups, so an unexpected dashboard or
-worker-thread failure can be diagnosed without terminal output obscuring the
-status table. Low-level Python/native crashes are additionally written to
-`logs/bluelab-fault.log` when the interpreter can capture them.
+Runtime diagnostics are written to `logs/bluelab.log`. The file rotates at approximately 2 MB and keeps three backups, so an unexpected dashboard or worker-thread failure can be diagnosed without terminal output obscuring the status table. Low-level Python/native crashes are additionally written to `logs/bluelab-fault.log` when the interpreter can capture them.
 
 ## Quick start with Mamba
 
-Unlike the Pixi workflow, the Mamba environment installs all instrument-related Python dependencies listed in `environment.yml`, regardless of which instruments are used. Selective dependency installation through the interactive configurator is only available with Pixi.
+The Mamba environment provides BlueLab's core, serial, and VISA dependencies. Use Pixi for the supported hardware-specific dependency sets and the interactive hardware configurator.
 
 ```console
 git clone https://github.com/cmrivera-dev/BlueLab.git
@@ -158,8 +111,7 @@ mamba env create -f environment.yml
 mamba activate bluelab
 ```
 
-Copy and edit `config.example.json`, then start the TOML-managed server as
-described in the Pixi section above:
+Copy `server.example.toml` to `server.toml`, edit it for your setup, and then start the standard server:
 
 ```console
 python instrument_server.py
@@ -172,17 +124,13 @@ python instrument_server.py
 3. `server.toml` or a Python server defines the instruments and measurements.
 4. `ExternalControl` accepts real-time commands over ZeroMQ.
 5. Active measurements are written to InfluxDB while the server is running.
-6. The runtime dashboard reports instrument activity, connection failures, and
-   ZeroMQ requests while respecting whether definitions come from TOML or Python.
+6. The runtime dashboard reports instrument activity, connection failures, and ZeroMQ requests while respecting whether definitions come from TOML or Python.
 
-`instrument_server.py` loads the TUI-managed `server.toml`. A direct Python
-server such as `ble_server.py` remains a supported workflow and uses the same
-dashboard and status model without being rewritten by it.
+`instrument_server.py` loads the TUI-managed `server.toml`. A direct Python server such as `ble_server.py` remains a supported workflow and uses the same dashboard and status model without being rewritten by it.
 
 ## Optional instrument support
 
-NumPy and pyzmq are core dependencies. The configurator manages the more specific
-instrument dependencies:
+NumPy and pyzmq are core dependencies. The configurator manages the more specific instrument dependencies:
 
 | Instrument or protocol | Configurator option | Python dependency | External requirement |
 | --- | --- | --- | --- |
@@ -193,9 +141,7 @@ instrument dependencies:
 | Thorlabs PM100 power meters | `pm100` | `ThorlabsPM100`, `pyvisa` | VISA backend; selecting PM100 also enables VISA support |
 | TOPTICA laser controllers | `toptica` | `toptica-lasersdk` | Network access to the controller |
 
-Pixi installs the Python packages but not vendor software such as NI-DAQmx,
-NI-VISA, or FTDI D2XX drivers. Install those components separately before using
-their corresponding drivers.
+Pixi installs the Python packages but not vendor software such as NI-DAQmx, NI-VISA, or FTDI D2XX drivers. Install those components separately before using their corresponding drivers.
 
 ## Development
 
@@ -207,9 +153,7 @@ pixi run --environment dev check
 pixi run --environment dev lint
 ```
 
-The initial lint task checks for critical Python errors without imposing a style
-rewrite on the existing drivers. Hardware-free tests will use the same development
-environment:
+The initial lint task checks for critical Python errors without imposing a style rewrite on the existing drivers. Hardware-free tests will use the same development environment:
 
 ```console
 pixi run --environment dev test
