@@ -165,6 +165,6 @@ If you use BlueLab in your research, please consider citing this software in you
 
 ## License
 
-BlueLab is licensed under the [Mozilla Public License 2.0](LICENSE).
+BlueLab is licensed under the [GNU General Public License v3.0](LICENSE).
 
 Copyright 2025-2026 [Carlos RIVERA](https://cmrivera.dev/).
