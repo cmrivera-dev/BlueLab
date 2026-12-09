@@ -171,12 +171,6 @@ Some devices, such as motors or serial controllers, may primarily receive comman
 
 ## 10. Runtime controls
 
-Check that the Python files compile:
-
-```console
-pixi run check
-```
-
 Start the configured server:
 
 ```console

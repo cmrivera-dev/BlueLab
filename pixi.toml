@@ -18,21 +18,11 @@ tqdm = ">=4.66"
 tzdata = "*"
 
 [tasks]
-check = "python -m compileall -q base instrument_server.py configure_hardware.py server_tui.py tui_editors.py"
 configure = "python configure_hardware.py"
 
 [feature.runtime.tasks]
 server = "python instrument_server.py"
 parent-server = "python instrument_server.py --project-dir .."
-
-[feature.dev.dependencies]
-pytest = ">=8"
-ruff = ">=0.9"
-
-[feature.dev.tasks]
-test = "pytest"
-lint = "ruff check --isolated --select E9,F63,F7,F82 ."
-format = "ruff format --isolated ."
 
 [feature.serial.dependencies]
 pyserial = ">=3.5"
@@ -63,7 +53,6 @@ ThorlabsPM100 = ">=1.2.2"
 toptica-lasersdk = ">=3.3.0"
 
 [environments]
-dev = { features = ["dev"], solve-group = "default" }
 runtime = { features = ["runtime"], solve-group = "runtime" }
 # Keep optional features represented in pixi.lock without installing them for users.
 hardware-common-lock = { features = ["serial", "visa", "pm100", "toptica"], solve-group = "hardware-common" }

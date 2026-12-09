@@ -71,10 +71,9 @@ or on Linux:
 export BLUELAB_INFLUXDB_TOKEN="your-influxdb-token"
 ```
 
-Then check and start the server:
+Then start the server:
 
 ```console
-pixi run check
 pixi run server
 ```
 
@@ -142,22 +141,6 @@ NumPy and pyzmq are core dependencies. The configurator manages the more specifi
 | TOPTICA laser controllers | `toptica` | `toptica-lasersdk` | Network access to the controller |
 
 Pixi installs the Python packages but not vendor software such as NI-DAQmx, NI-VISA, or FTDI D2XX drivers. Install those components separately before using their corresponding drivers.
-
-## Development
-
-Install the Pixi development environment:
-
-```console
-pixi install --environment dev
-pixi run --environment dev check
-pixi run --environment dev lint
-```
-
-The initial lint task checks for critical Python errors without imposing a style rewrite on the existing drivers. Hardware-free tests will use the same development environment:
-
-```console
-pixi run --environment dev test
-```
 
 ## Citation
 

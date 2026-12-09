@@ -31,3 +31,6 @@ config.json
 .idea/
 .DS_Store
 Thumbs.db
+/tools/render_dashboard_screenshot.py
+/tests/
+/local_tests/

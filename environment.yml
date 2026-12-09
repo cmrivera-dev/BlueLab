@@ -13,5 +13,3 @@ dependencies:
   - tomlkit>=0.13
   - tqdm>=4.66
   - tzdata
-  - pytest>=8
-  - ruff>=0.9
