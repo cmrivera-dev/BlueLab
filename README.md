@@ -1,4 +1,12 @@
 # BlueLab
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25025607.svg)](https://doi.org/10.5281/zenodo.25025607)
+[![Release](https://img.shields.io/github/v/release/cmrivera-dev/BlueLab)](https://github.com/cmrivera-dev/BlueLab/releases/latest)
+[![License](https://img.shields.io/github/license/cmrivera-dev/BlueLab)](https://github.com/cmrivera-dev/BlueLab/blob/HEAD/LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Pixi](https://img.shields.io/badge/environment-Pixi-7545A8)](https://pixi.sh/)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)]()
+[![InfluxDB](https://img.shields.io/badge/InfluxDB-2.x-22ADF6?logo=influxdb&logoColor=white)](https://www.influxdata.com/)
+[![ZeroMQ](https://img.shields.io/badge/communication-ZeroMQ-DF0000)](https://zeromq.org/)
 
 BlueLab is a clone-and-run laboratory instrument server for controlling hardware, logging measurements to InfluxDB, and accepting real-time commands over ZeroMQ.
 
