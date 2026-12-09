@@ -16,7 +16,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
-from textual.widgets import Button, DataTable, Static
+from textual.widgets import Button, DataTable, ProgressBar, Static
 
 if __package__:
     from .base.core import Instrument
@@ -198,6 +198,16 @@ class ServerDashboard(App[None]):
         height: 1fr;
     }
 
+    #startup-panel {
+        height: 2;
+        padding: 0 1;
+        background: #161b22;
+    }
+
+    #startup-status, #startup-progress {
+        height: 1;
+    }
+
     #instruments-panel {
         width: 3fr;
         height: 1fr;
@@ -306,6 +316,7 @@ class ServerDashboard(App[None]):
         instruments,
         external_control=None,
         configuration: ServerConfiguration | None = None,
+        load_instruments: bool = False,
     ) -> None:
         super().__init__()
         self.instruments: list[Instrument] = (
@@ -313,6 +324,14 @@ class ServerDashboard(App[None]):
         )
         self.external_control = external_control
         self.configuration = configuration
+        self._loading = load_instruments
+        self._loading_cancelled = threading.Event()
+        self._loader_thread: threading.Thread | None = None
+        self._loading_total = (
+            len(configuration.definitions)
+            if load_instruments and configuration is not None
+            else 0
+        )
         self._active_pane = "instrument"
         self._measurement_instrument_id: int | None = None
         self._started_at = monotonic()
@@ -334,6 +353,13 @@ class ServerDashboard(App[None]):
             id="title-bar",
         )
         with Vertical(id="body"):
+            with Vertical(id="startup-panel"):
+                yield Static("Preparing instruments…", id="startup-status")
+                yield ProgressBar(
+                    total=self._loading_total,
+                    show_eta=False,
+                    id="startup-progress",
+                )
             with Horizontal(id="content"):
                 with Vertical(id="instruments-panel"):
                     yield PaneTable(
@@ -384,6 +410,105 @@ class ServerDashboard(App[None]):
         self.set_interval(0.5, self.refresh_status)
         table.focus()
         self._set_active_pane("instrument")
+        if self._loading:
+            self._start_instrument_loading()
+        else:
+            self.query_one("#startup-panel", Vertical).display = False
+
+    def _start_instrument_loading(self) -> None:
+        if self.configuration is None:
+            self._finish_instrument_loading("No server configuration is available.")
+            return
+
+        definitions = list(self.configuration.definitions)
+        progress = self.query_one("#startup-progress", ProgressBar)
+        progress.update(total=len(definitions), progress=0)
+        if not definitions:
+            self._finish_instrument_loading()
+            return
+
+        def load() -> None:
+            try:
+                for index, definition in enumerate(definitions, start=1):
+                    if self._loading_cancelled.is_set():
+                        return
+                    self.call_from_thread(
+                        self._show_loading_instrument,
+                        definition.name,
+                        index,
+                        len(definitions),
+                    )
+                    instrument = build_instrument(definition)
+                    if self._loading_cancelled.is_set():
+                        for name in list(instrument.measurements):
+                            instrument.stop_measurement(name)
+                        instrument.close()
+                        return
+                    self.call_from_thread(
+                        self._add_loaded_instrument,
+                        instrument,
+                        index,
+                        len(definitions),
+                    )
+            except Exception as error:
+                logger.exception("Unexpected instrument-loading error")
+                if not self._loading_cancelled.is_set():
+                    try:
+                        self.call_from_thread(
+                            self._finish_instrument_loading,
+                            str(error),
+                        )
+                    except RuntimeError:
+                        pass
+                return
+            if not self._loading_cancelled.is_set():
+                try:
+                    self.call_from_thread(self._finish_instrument_loading)
+                except RuntimeError:
+                    pass
+
+        self._loader_thread = threading.Thread(
+            target=load,
+            name="instrument-loader",
+            daemon=True,
+        )
+        self._loader_thread.start()
+
+    def _show_loading_instrument(self, name: str, index: int, total: int) -> None:
+        self.query_one("#startup-status", Static).update(
+            f"Connecting instrument {index}/{total}: {name}"
+        )
+
+    def _add_loaded_instrument(
+        self,
+        instrument: Instrument,
+        index: int,
+        total: int,
+    ) -> None:
+        self.instruments.append(instrument)
+        self.query_one("#startup-progress", ProgressBar).update(progress=index)
+        self.query_one("#startup-status", Static).update(
+            f"Loaded instrument {index}/{total}: {instrument.name}"
+        )
+        self._rebuild_instrument_table()
+        self._sync_measurement_table(force=True)
+        self.refresh_status()
+
+    def _finish_instrument_loading(self, error: str | None = None) -> None:
+        self._loading = False
+        panel = self.query_one("#startup-panel", Vertical)
+        if error:
+            self.query_one("#startup-status", Static).update(
+                f"Instrument loading failed: {error}"
+            )
+        else:
+            panel.display = False
+        self._update_detail()
+        self._update_action_buttons()
+        self._update_runtime_status(refresh_activity_ages=True)
+
+    def on_unmount(self) -> None:
+        self._loading_cancelled.set()
 
     def refresh_status(self) -> None:
         table = self.query_one("#instrument-table", DataTable)
@@ -585,7 +710,11 @@ class ServerDashboard(App[None]):
         instrument = self._selected_instrument()
         detail = self.query_one("#instrument-detail", Static)
         if instrument is None:
-            detail.update("No instruments are registered.")
+            detail.update(
+                "Waiting for instruments to load."
+                if self._loading
+                else "No instruments are registered."
+            )
             for button_id in ("#reconnect", "#pause"):
                 self.query_one(button_id, Button).disabled = True
             return
@@ -645,6 +774,16 @@ class ServerDashboard(App[None]):
         detail.update(details)
 
     def _update_action_buttons(self) -> None:
+        if self._loading:
+            for button_id in (
+                "#add-entry",
+                "#edit-entry",
+                "#remove-entry",
+                "#reconnect",
+                "#pause",
+            ):
+                self.query_one(button_id, Button).disabled = True
+            return
         instrument = self._selected_instrument()
         managed = (
             instrument is not None
@@ -698,6 +837,8 @@ class ServerDashboard(App[None]):
         )
 
     def _schedule_background_actions(self) -> None:
+        if self._loading:
+            return
         now = monotonic()
         for instrument in self.instruments:
             key = id(instrument)
@@ -788,6 +929,8 @@ class ServerDashboard(App[None]):
         self._active_table().focus()
 
     def action_add_entry(self) -> None:
+        if self._loading:
+            return
         if self.configuration is None:
             self.notify(
                 "Python-defined servers are edited in their Python file.",
@@ -810,6 +953,8 @@ class ServerDashboard(App[None]):
         )
 
     def action_edit_entry(self) -> None:
+        if self._loading:
+            return
         if self.configuration is None:
             self.notify(
                 "Python-defined entries must be edited in their Python file.",
@@ -855,6 +1000,8 @@ class ServerDashboard(App[None]):
         )
 
     def action_remove_entry(self) -> None:
+        if self._loading:
+            return
         if self.configuration is None:
             self.notify(
                 "Python-defined entries must be removed from their Python file.",
@@ -1039,6 +1186,8 @@ class ServerDashboard(App[None]):
         )
 
     def action_reconnect(self) -> None:
+        if self._loading:
+            return
         instrument = self._selected_instrument()
         if (
             instrument is not None
@@ -1048,6 +1197,8 @@ class ServerDashboard(App[None]):
             self._start_reconnect(instrument, automatic=False)
 
     def action_reconnect_all(self) -> None:
+        if self._loading:
+            return
         for instrument in self.instruments:
             snapshot = instrument.status_snapshot()
             if snapshot.state in {"offline", "degraded"}:
@@ -1055,6 +1206,8 @@ class ServerDashboard(App[None]):
                 self._start_reconnect(instrument, automatic=False)
 
     def action_pause(self) -> None:
+        if self._loading:
+            return
         instrument = self._selected_instrument()
         if instrument is None:
             return
@@ -1085,6 +1238,10 @@ class ServerDashboard(App[None]):
         action = actions.get(event.button.id)
         if action is not None:
             action()
+
+    def action_quit(self) -> None:
+        self._loading_cancelled.set()
+        self.exit()
 
     def _start_reconnect(self, instrument: Instrument, *, automatic: bool) -> None:
         snapshot = instrument.status_snapshot()
@@ -1157,11 +1314,17 @@ def run_dashboard(
     instruments,
     external_control=None,
     configuration: ServerConfiguration | None = None,
+    load_instruments: bool = False,
 ) -> None:
     """Run the status dashboard until the user presses ``q``."""
     logger.info("Starting server dashboard with %s instruments", len(instruments))
     try:
-        ServerDashboard(instruments, external_control, configuration).run()
+        ServerDashboard(
+            instruments,
+            external_control,
+            configuration,
+            load_instruments=load_instruments,
+        ).run()
     except Exception:
         logger.exception("Server dashboard stopped because of an unhandled error")
         raise

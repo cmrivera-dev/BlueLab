@@ -106,11 +106,14 @@ timestamp. Driver-specific settings cover supported options such as multimeter
 range, counter gate time, and NI-DAQ channels and limits. The dashboard preserves
 these advanced fields when an entry is edited.
 
-The server opens a compact runtime dashboard. Each registered instrument remains
-visible even when it is disconnected: green means recent successful activity,
-yellow means degraded or reconnecting, red means offline, and gray means that no
-communication has occurred yet. The left pane lists instruments and the right
-pane lists measurements for the selected instrument. Use the arrow keys or
+The server opens its compact runtime dashboard. A startup progress
+bar is shown while instruments connect, and each instrument appears as soon as
+its setup attempt finishes. Controls remain disabled until loading completes;
+an unavailable instrument is shown offline without preventing later instruments
+from loading. Green means recent successful activity, yellow means in error or
+retrying, red means offline, and gray means that no communication has occurred
+yet. The left pane lists instruments and the right pane lists measurements for
+the selected instrument. Use the arrow keys or
 `j`/`k` to move and `Tab` to switch panes. Press `p` to pause or resume the
 selected instrument or measurement, depending on the active pane. Press `r` to
 reconnect the selected instrument and restart its retry counter. Automatic retry

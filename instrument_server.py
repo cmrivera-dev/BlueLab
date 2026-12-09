@@ -45,13 +45,13 @@ def main(project_dir=None):
     configuration = ServerConfiguration(project_dir / "server.toml")
 
     log_path = configure_runtime_logging(project_dir / "logs")
-    print("Connecting to instruments. The dashboard will open when setup is complete.")
+    print("Starting dashboard. Instruments will connect in the background.")
     print(f"Server configuration: {configuration.path}")
     print("InfluxDB configuration: server.toml")
     configuration.initialize_influxdb()
     print(f"Runtime log: {log_path}")
 
-    instruments = configuration.load_instruments()
+    instruments = []
 
     # ╔═════════════════╗
     # ║ Exernal control ║
@@ -66,7 +66,12 @@ def main(project_dir=None):
     # ║  Stop program  ║
     # ╚════════════════╝
 
-    run_dashboard(instruments, external_control, configuration)
+    run_dashboard(
+        instruments,
+        external_control,
+        configuration,
+        load_instruments=True,
+    )
 
     measuring_threads = list(external_control.measurements.values())
     for instrument in instruments:

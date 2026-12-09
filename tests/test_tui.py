@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 
 import asyncio
+import threading
 import time
 
 from textual.app import App
@@ -61,6 +62,7 @@ class ConfigurationStub:
                 )
             ],
         )
+        self.definitions = [self.definition]
 
     def definition_for(self, instrument):
         return self.definition if instrument.name == self.definition.name else None
@@ -93,6 +95,62 @@ def stop_instrument(instrument):
 
 def test_health_check_interval_is_one_minute():
     assert HEALTH_CHECK_INTERVAL == 60
+
+
+def test_dashboard_loads_instruments_incrementally(monkeypatch):
+    started = threading.Event()
+    release = threading.Event()
+
+    def build(_definition):
+        started.set()
+        release.wait(timeout=2)
+        return FakeInstrument()
+
+    monkeypatch.setattr("server_tui.build_instrument", build)
+
+    async def scenario():
+        instruments = []
+        app = ServerDashboard(
+            instruments,
+            configuration=ConfigurationStub(),
+            load_instruments=True,
+        )
+        try:
+            async with app.run_test(size=(120, 35)) as pilot:
+                deadline = time.monotonic() + 1
+                while not started.is_set() and time.monotonic() < deadline:
+                    await pilot.pause(0.01)
+
+                assert started.is_set()
+                assert app._loading
+                assert app.query_one("#startup-panel", Vertical).display
+                assert "Connecting instrument 1/1" in str(
+                    app.query_one("#startup-status", Static).render()
+                )
+                for button_id in (
+                    "#add-entry",
+                    "#edit-entry",
+                    "#remove-entry",
+                    "#reconnect",
+                    "#pause",
+                ):
+                    assert app.query_one(button_id, Button).disabled
+                assert not app.query_one("#close", Button).disabled
+                assert app.query_one("#instrument-table", DataTable).row_count == 0
+
+                release.set()
+                deadline = time.monotonic() + 1
+                while app._loading and time.monotonic() < deadline:
+                    await pilot.pause(0.01)
+
+                assert not app._loading
+                assert instruments and instruments[0].name == "meter"
+                assert app.query_one("#instrument-table", DataTable).row_count == 1
+                assert not app.query_one("#startup-panel", Vertical).display
+        finally:
+            release.set()
+
+    asyncio.run(scenario())
 
 
 def test_details_summary_and_columns_follow_the_active_pane():

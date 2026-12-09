@@ -92,6 +92,11 @@ Run the standard server:
 pixi run server
 ```
 
+The dashboard opens and displays connection progress. Editing and runtime-control
+buttons remain disabled until loading completes, while **Close** remains
+available. A failed device remains visible as offline and does not prevent the
+remaining devices from loading.
+
 The first run may show an empty instrument pane. Instrument and measurement
 definitions are added to the `server.toml` created in the previous step.
 
