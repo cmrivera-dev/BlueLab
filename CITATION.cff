@@ -6,6 +6,7 @@ authors:
   - family-names: "Rivera-Aguilar"
     given-names: "Carlos Manuel"
     orcid: "https://orcid.org/0009-0009-3904-4258"
+doi: "10.5281/zenodo.25025607"
 repository-code: "https://github.com/cmrivera-dev/BlueLab"
 abstract: "A modular laboratory instrument control and data acquisition framework."
 keywords:
