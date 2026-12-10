@@ -1,15 +1,17 @@
 # Getting started with BlueLab
 
-This guide walks through creating a small instrument server without assuming much Python experience. You will select your hardware dependencies, configure InfluxDB, add an instrument, define a measurement, and start the server.
+This guide walks through creating and operating a laboratory instrument server using Pixi and TOML, without requiring Python programming experience. You will configure the software environment, connect to InfluxDB, add an instrument, and start acquiring measurements.
 
-## The configuration layers
+## Configuration overview
 
-BlueLab separates two different kinds of configuration:
+BlueLab separates software dependencies from experimental configuration:
 
-1. `pixi run configure` selects the optional Python libraries required by your hardware.
-2. `server.toml` contains the server address, InfluxDB connection information, instruments, and measurements created through the terminal dashboard. A Python server can define advanced or custom behavior instead.
+- **Software environment:** `pixi run configure` selects the optional Python libraries required by your hardware.
+- **Experimental configuration:** `server.toml` defines the server settings, InfluxDB connection, instruments, and measurements.
 
-Selecting a driver does not create an instrument automatically. The server file is where you provide hardware addresses, commands, measurement names, sampling rates, and conversions.
+Enabling hardware support does not automatically create an instrument. Hardware addresses, commands, measurement names, acquisition intervals, and conversions are defined separately for each experimental setup.
+
+For advanced setups, instruments and measurements can also be defined directly in Python.
 
 ## 1. Install BlueLab
 
@@ -23,21 +25,30 @@ pixi install
 
 ## 2. Select your hardware support
 
-Run the interactive configurator:
+Run the interactive hardware configurator:
 
 ```console
 pixi run configure
 ```
 
-The configurator opens in the terminal. Use the arrow keys to move through the list and press Space to select or deselect a driver. You can also click entries with the mouse. Select **Apply** when the list is correct. Run the configurator again later to add or remove drivers.
+Use the arrow keys and Space, or click with the mouse, to select the hardware support required by your experiment, then choose **Apply**.
 
-For example, enable `visa` for an HP multimeter or another instrument that uses SCPI commands over USB, GPIB, Ethernet, or a serial VISA resource. BlueLab keeps NumPy and ZeroMQ in its core environment, so Red Pitaya support requires no additional selection.
+For example, enable `visa` for an HP multimeter or another instrument that uses SCPI commands over USB, GPIB, Ethernet, or a serial VISA resource. NumPy and ZeroMQ are core dependencies, so Red Pitaya support requires no additional selection.
 
-The configurator installs Python packages only. Vendor software such as NI-VISA, NI-DAQmx, and FTDI D2XX drivers must be installed separately.
+The configurator can be run again at any time to add or remove hardware support. The resulting `pixi.toml` can be version-controlled to reproduce the software environment for a particular experiment.
 
-## 3. Configure InfluxDB
+The configurator installs Python packages only. External vendor software, such as NI-VISA, NI-DAQmx, and FTDI D2XX drivers, must be installed separately. See the [optional instrument support table](../README.md#optional-instrument-support) for details.
 
-Create `server.toml` with the operational settings:
+## 3. Configure the server and InfluxDB
+
+BlueLab requires an accessible InfluxDB 2 server for data logging. Before proceeding, make sure that InfluxDB is running and that you have:
+
+- The server URL.
+- An existing organization.
+- A bucket for storing measurements, such as `Main`.
+- An API token with write access to the required buckets.
+
+Create a `server.toml` file in the BlueLab directory with the following settings:
 
 ```toml
 [server]
@@ -46,94 +57,136 @@ external_control_address = "tcp://*:8087"
 [influxdb]
 url = "http://localhost:8086"
 org = "your-influxdb-organization"
+# token = "your-secret-token" # Not recommended
+# Do not commit this file with a token. Use an environment variable instead:
 token_env = "BLUELAB_INFLUXDB_TOKEN"
 ```
 
-Make sure the organization exists in InfluxDB and create every bucket referenced by your measurements, such as the `Main` bucket used in the examples below.
+The InfluxDB server may run locally or on another computer. Adjust the URL and organization accordingly.
 
-Set the token environment variable before starting BlueLab. In PowerShell:
+> [!WARNING]
+> The example ZeroMQ address binds to all network interfaces without authentication or encryption. Use BlueLab only on a trusted network, behind a firewall or VPN, and never expose the server directly to the public internet. For local-only access, use `tcp://127.0.0.1:8087`.
+
+Set the referenced environment variable in the terminal session before starting BlueLab.
+
+On Windows (PowerShell):
 
 ```powershell
 $env:BLUELAB_INFLUXDB_TOKEN = "your-influxdb-token"
 ```
 
-or on Linux:
+On Linux:
 
 ```bash
 export BLUELAB_INFLUXDB_TOKEN="your-influxdb-token"
 ```
 
-The environment variable keeps the secret out of `server.toml`, so the file can be committed safely. A literal `token = "..."` is accepted instead of `token_env` for a private local configuration, but a file containing it must not be committed. The standard server loads these settings automatically. A custom Python server can load them with the `ServerConfiguration` helper.
+Using an environment variable keeps the InfluxDB token outside `server.toml`, allowing the experimental configuration to be version-controlled without exposing the token.
 
-## 4. Start the dashboard
+A literal `token` is also supported for private local configurations but must never be committed.
 
-Run the standard server:
+See [server.example.toml](../server.example.toml) for additional configuration options.
+
+## 4. Start the server
+
+Run the standard instrument server:
 
 ```console
 pixi run server
 ```
 
-The dashboard opens and displays connection progress. Editing and runtime-control buttons remain disabled until loading completes, while **Close** remains available. A failed device remains visible as offline and does not prevent the remaining devices from loading.
+The server opens its interactive terminal dashboard.
 
-The first run may show an empty instrument pane. Instrument and measurement definitions are added to the `server.toml` created in the previous step.
+![BlueLab runtime dashboard](images/bluelab-dashboard.svg)
 
-The left pane contains instruments. The right pane contains measurements for the selected instrument. Press `Tab` to switch panes. In either pane:
+During startup, the dashboard displays instrument connection progress. Unavailable instruments are marked offline without preventing the remaining instruments from loading. Editing and runtime controls become available once initialization is complete.
 
-- `a` adds an entry.
-- `e` edits the selected entry.
-- `x` removes it after confirmation.
+The dashboard is divided into two panes:
+
+- **Instruments:** configured actuators and measurement instruments.
+- **Measurements:** background acquisitions associated with the selected instrument.
+
+The runtime summary also reports the InfluxDB health status.
+
+On the first run, both panes may be empty. Instruments and measurements can be added directly through the dashboard, with their definitions automatically saved to `server.toml`.
 
 ## 5. Add an instrument
 
-Focus the instrument pane and press `a`. Choose the driver, provide a unique BlueLab name, and enter the hardware address. For example:
+Focus the instrument pane and press `a` to add an instrument.
 
-- Driver: `HP 34401A multimeter`
-- Name: `temperature_dmm`
-- Address: `GPIB::22::INSTR`
+For example, to connect an HP 34401A digital multimeter over GPIB:
 
-Saving immediately updates `server.toml` and creates the runtime instrument. If the device is disconnected, its entry remains visible in red and can be retried later. Hardware addresses depend on the device and communication interface.
+- **Driver:** `HP 34401A multimeter`
+- **Name:** `temperature_dmm`
+- **Address:** `GPIB::22::INSTR`
 
-To list VISA resources visible to the configured runtime environment, run:
+The name must be unique within the server. The hardware address depends on the device and communication interface.
+
+Saving creates the runtime instrument and updates `server.toml`. If the device is unavailable, its entry remains visible as offline and can be reconnected later.
+
+For VISA instruments, the available resources can be listed from another terminal using:
 
 ```console
 pixi run --environment runtime python -c "import pyvisa; print(pyvisa.ResourceManager().list_resources())"
 ```
 
+> [!WARNING]
+> BlueLab communicates with physical hardware. Verify instrument addresses, operating limits, and commands before connecting devices or starting automated procedures.
+
 ## 6. Add a measurement
 
-Select the instrument, press `Tab` to focus its measurement pane, then press `a`. Enter:
+Select the instrument, press `Tab` to switch to its measurement pane, then press `a`.
 
-- `"cell_resistance"`: measurement name written to InfluxDB. Use a unique and descriptive name.
-- `FETC?`: command sent to the instrument for every reading.
-- `1`: interval in seconds between readings.
-- `Main`: InfluxDB bucket receiving the data.
+For example, to periodically acquire resistance readings from the multimeter:
 
-Saving starts the background measurement loop and records the definition under the selected instrument in `server.toml`. The loop queries the instrument, converts the response to a number, and writes it to InfluxDB until removed or the server stops.
+- **Name:** `cell_resistance`
+- **Query:** `FETC?`
+- **Acquisition interval:** `1` second
+- **InfluxDB bucket:** `Main`
 
-The correct query is instrument-specific. Consult the equipment programming manual or an existing BlueLab driver.
+Saving creates the measurement definition in `server.toml` and starts its background acquisition.
 
-## 7. Add a declarative conversion
+The measurement loop queries the instrument, converts its response to a numeric value, and writes the result to InfluxDB at the configured interval. Acquisition continues while the measurement is active and the server is running.
 
-BlueLab supports validated linear and Steinhart-Hart conversions directly in `server.toml`. For example, a photodiode voltage-to-power calibration is:
+The correct query and instrument settings depend on the device and the quantity being measured. Consult the equipment programming manual or the corresponding BlueLab driver.
+
+Multiple measurements can be defined for the same instrument. Each runs in a separate thread, with synchronized access to the device.
+
+Actuators, such as motorized stages or other controllers, may primarily receive commands and do not necessarily require background measurements.
+
+## 7. Apply a measurement conversion
+
+BlueLab supports declarative conversions in `server.toml`, allowing instrument readings to be converted into physical quantities before being written to InfluxDB.
+
+For example, a linear photodiode voltage-to-power calibration can be defined as:
 
 ```toml
 conversion = { type = "linear", slope = 1.52e-3, offset = -7.29e-6 }
 save_raw = true
 ```
 
-For a measurement named `optical_power`, `save_raw = true` also stores `optical_power_raw`. Calibration coefficients in this example are illustrative; use values established for your own sensor. A thermistor may instead use:
+The converted value is calculated from the instrument reading using the specified slope and offset. The units of the result depend on the calibration coefficients.
+
+For a measurement named `optical_power`, setting `save_raw = true` also stores the unconverted reading as `optical_power_raw`.
+
+A thermistor resistance-to-temperature conversion can instead use the Steinhart-Hart model:
 
 ```toml
 conversion = { type = "steinhart_hart", a = 1.129241e-3, b = 2.341077e-4, c = 8.775468e-8 }
+save_raw = true
 ```
 
-No conversion entry means the numeric instrument response is stored unchanged. Arbitrary Python functions are not loaded from TOML; genuinely custom behavior remains available through a Python-defined server.
+The coefficients shown in these examples are illustrative. Use the calibration coefficients and units appropriate for your sensor.
 
-Python-created instruments and measurements appear in the same two panes and support runtime checks, reconnects, and pausing. Their definition is labeled `Python` and cannot be added, edited, or removed through the TUI because BlueLab does not rewrite source code.
+Without a conversion entry, the numeric instrument response is stored unchanged.
 
-## 8. TOML format
+Conversions and advanced driver settings can be edited directly in `server.toml` and are preserved when instrument or measurement definitions are edited through the dashboard.
 
-The equivalent declarative configuration looks like this:
+## 8. Equivalent TOML configuration
+
+Instruments and measurements created through the dashboard are represented as TOML tables. They can also be defined manually.
+
+For example, a multimeter configured for resistance measurements, with an associated thermistor temperature conversion, can be defined as follows:
 
 ```toml
 [[instrument]]
@@ -147,7 +200,7 @@ range = 100000
 resolution = 0.1
 
 [[instrument.measurement]]
-name = "cell_resistance"
+name = "cell_temperature"
 query = "FETC?"
 refresh_rate = 1.0
 bucket = "Main"
@@ -155,11 +208,62 @@ save_raw = true
 conversion = { type = "steinhart_hart", a = 1.129241e-3, b = 2.341077e-4, c = 8.775468e-8 }
 ```
 
-The dashboard updates this file after each successful structural edit. When the InfluxDB token is supplied through `token_env`, `server.toml` contains no secret and may be committed when the setup should be reproducible. Advanced settings and conversions are preserved by the current TUI and edited directly in TOML.
+In this example, the stored measurement represents the converted temperature, while `cell_temperature_raw` retains the original resistance reading.
 
-## 9. Optional: define instruments in Python
+The instrument-specific settings configure the measurement mode, range, and resolution. Other drivers may expose different settings, such as frequency counter gate times or NI-DAQ channels and limits.
 
-For behavior that cannot be described in `server.toml`, a custom Python server can create each device and measurement directly:
+The dashboard updates `server.toml` after each successful structural edit. Manually defined advanced settings are preserved.
+
+Keeping this file under version control allows the experimental configuration to be reproduced or adapted to another setup.
+
+## 9. Operate the server
+
+The runtime dashboard provides interactive control of instruments and measurements while background acquisitions remain active.
+
+Instrument status is indicated by color:
+
+| Color | Status |
+| --- | --- |
+| Green | Recent successful activity |
+| Yellow | Communication error or retry in progress |
+| Red | Offline |
+| Gray | No communication has occurred yet |
+
+The following keyboard shortcuts are available:
+
+| Key | Action |
+| --- | --- |
+| Arrow keys or `j`/`k` | Navigate within a pane |
+| `Tab` | Switch between instrument and measurement panes |
+| `a` | Add an instrument or measurement |
+| `e` | Edit the selected entry |
+| `x` | Remove the selected entry after confirmation |
+| `p` | Pause or resume the selected instrument or measurement |
+| `r` | Reconnect the selected instrument and reset its retry counter |
+| `R` | Reconnect all offline instruments |
+| `q` | Close the dashboard and shut down the server |
+
+The detail panel displays information about the selected entry, including its driver, recent activity, retry state, and latest connection error.
+
+Automatic reconnection attempts use increasing delays and stop after five failures. The affected instrument remains offline until a manual retry, without interrupting the operation of other instruments.
+
+Instruments without active measurements receive an automatic health check once per minute when supported by their driver.
+
+## 10. Visualize recorded measurements
+
+Background measurements are stored in the configured InfluxDB buckets and can be accessed independently of the BlueLab server.
+
+Use the InfluxDB interface to verify that measurements are being recorded, inspect their values, and query historical data.
+
+External visualization tools such as [Grafana](https://grafana.com/) can connect to InfluxDB to create live experimental dashboards, display measurement trends, and monitor experimental quantities over extended periods.
+
+Grafana is optional and is installed and configured separately from BlueLab.
+
+## 11. Optional: define instruments in Python
+
+For experimental setups requiring custom instrument initialization, drivers, or conversion functions, instruments and measurements can be defined directly in Python instead of TOML.
+
+The general pattern for creating an instrument and its associated measurements is:
 
 ```python
 instrument = DriverClass("unique_name", "hardware_address")
@@ -167,42 +271,88 @@ instruments.append(instrument)
 instrument.create_measurement("unique_measurement", query="COMMAND?")
 ```
 
-Some devices, such as motors or serial controllers, may primarily receive commands and may not need a continuously logged measurement.
+Here, `DriverClass` represents the appropriate instrument driver, and the query must be adapted to the device.
 
-## 10. Runtime controls
+The configured instruments are then passed to `run_dashboard()`. Custom Python servers can also use the `ServerConfiguration` helper to load shared server and InfluxDB settings.
 
-Start the configured server:
+Python-defined instruments and measurements appear in the same dashboard panes and retain runtime controls, including pausing and reconnecting. However, their definitions are marked as Python-owned and cannot be structurally edited through the dashboard. BlueLab never rewrites Python source files.
 
-```console
-pixi run server
-```
+Custom conversion functions remain explicit in Python rather than being loaded from TOML.
 
-BlueLab connects to the configured instruments, starts their measurement loops, listens for external commands, and opens the runtime dashboard. Instruments with recent successful measurements or commands appear in green. Failed instruments remain visible in red while the rest of the server continues running.
+An experimental project may use TOML-defined servers, Python-defined servers, or both, depending on its requirements.
 
-Use the arrow keys or `j`/`k` to select an entry and `Tab` to switch panes. Press `p` to pause or resume the selected instrument or measurement, according to the active pane. Press `r` to reconnect the selected instrument and restart its retry counter. `R` retries all offline instruments manually and `q` closes the dashboard and shuts down the server. Automatic retries use increasing delays and stop after five failed attempts. Instruments without measurements receive an automatic health check once per minute when their driver supports it; successful measurement reads already provide the same liveness signal. The detail panel shows the driver class, recent activity, retry state, and latest connection error.
+## Runtime diagnostics
 
-BlueLab writes runtime diagnostics to `logs/bluelab.log`, with three rotating backups. If the dashboard exits unexpectedly, inspect the end of that file for the exception and thread name. Reaching the automatic reconnect limit does not stop the server; the affected instrument remains offline until a manual retry. If the regular log ends without an exception, also inspect `logs/bluelab-fault.log` for a native driver or interpreter crash.
+BlueLab writes diagnostic information to:
+
+- `logs/bluelab.log`: runtime errors, instrument communication failures, and worker-thread exceptions.
+- `logs/bluelab-fault.log`: low-level Python or native crashes, when they can be captured by the interpreter.
+
+The main log rotates at approximately 2 MB and retains three backups.
+
+If an instrument fails or the dashboard exits unexpectedly, inspect the latest entries in these files to identify the cause.
 
 ## Common problems
 
 ### A Python package is missing
 
-Run `pixi run configure`, enable the corresponding instrument support, and apply the changes.
+Run `pixi run configure`, enable the corresponding hardware support, and apply the changes.
 
-### The VISA instrument is not found
+### A VISA instrument is not found
 
-Check its cable, power, vendor driver, and VISA address. Confirm that it appears in the `list_resources()` command shown above.
+Check the instrument's power supply, communication cable, VISA backend, and hardware address.
+
+List the available VISA resources using:
+
+```console
+pixi run --environment runtime python -c "import pyvisa; print(pyvisa.ResourceManager().list_resources())"
+```
+
+If the instrument does not appear, verify that the required vendor software and communication drivers are installed.
 
 ### NI-DAQ or Kinesis imports fail
 
-Pixi installs the Python libraries, but the required Windows hardware drivers must also be installed. Install NI-DAQmx for NI hardware or the FTDI D2XX driver for Kinesis motors, then restart the terminal.
+Pixi installs the Python dependencies but not the required Windows hardware drivers.
+
+Install NI-DAQmx for National Instruments hardware or the FTDI D2XX driver for Thorlabs Kinesis motors, then restart the terminal.
 
 For Kinesis motors, BlueLab installs `pyft232`, but Windows must also provide the FTDI D2XX driver and a discoverable `ftd2xx.dll`. Installing the current FTDI driver package is preferred over copying the DLL manually.
 
+### InfluxDB is unavailable
+
+Check that:
+
+- The InfluxDB server is running and accessible.
+- The URL and organization in `server.toml` are correct.
+- The token environment variable is defined in the terminal session used to launch BlueLab.
+- The token has the required permissions.
+
+Check the InfluxDB health status in the runtime dashboard and inspect `logs/bluelab.log` for connection or authentication errors.
+
 ### The instrument connects but no data appears
 
-Check the InfluxDB URL, organization, token, bucket, instrument query, and the terminal output. Test the query directly using the instrument manual when possible.
+Check that:
+
+- The measurement is active.
+- The instrument query returns a valid numeric response.
+- The instrument is configured for the intended measurement mode.
+- The specified InfluxDB bucket exists.
+- The API token has write access to that bucket.
+- Any configured conversion is appropriate for the instrument response.
+
+Consult the instrument programming manual and inspect the runtime logs for acquisition or data logging errors.
 
 ### Another computer cannot reach the server
 
-Check `external_control_address` in the `[server]` section, then check the corresponding firewall rule and network route. Use BlueLab only on a trusted network or through a VPN; the current server does not provide authentication or encryption.
+Check `external_control_address` in the `[server]` section of `server.toml`, together with the corresponding firewall rules and network configuration.
+
+An address bound to `127.0.0.1` accepts only local connections, while `tcp://*:8087` listens on all available network interfaces.
+
+The current ZeroMQ server does not provide authentication or encryption. Remote access should be restricted to trusted networks or provided through a VPN.
+
+## Further information
+
+- [BlueLab README](../README.md)
+- [Example server configuration](../server.example.toml)
+- [Optional instrument support](../README.md#optional-instrument-support)
+- [Python-defined servers](../README.md#python-defined-servers)
