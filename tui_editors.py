@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from textual import on
+from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
@@ -86,6 +86,20 @@ class EditorScreen(ModalScreen):
 
     def action_cancel(self) -> None:
         self.dismiss_once(self.cancel_result)
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key not in {"left", "right"}:
+            return
+        focused = self.focused
+        if not isinstance(focused, Button):
+            return
+        buttons = list(self.query(".editor-actions Button"))
+        if focused not in buttons or len(buttons) < 2:
+            return
+        offset = -1 if event.key == "left" else 1
+        buttons[(buttons.index(focused) + offset) % len(buttons)].focus()
+        event.stop()
+        event.prevent_default()
 
     @on(Button.Pressed, "#cancel")
     def cancel(self, event: Button.Pressed) -> None:
