@@ -28,7 +28,12 @@ if __package__:
         build_instrument,
         create_configured_measurement,
     )
-    from .tui_editors import ConfirmRemove, InstrumentEditor, MeasurementEditor
+    from .tui_editors import (
+        ConfirmQuit,
+        ConfirmRemove,
+        InstrumentEditor,
+        MeasurementEditor,
+    )
 else:  # Direct execution from a cloned BlueLab directory.
     from base.core import Instrument
     from base.server_config import (
@@ -39,7 +44,12 @@ else:  # Direct execution from a cloned BlueLab directory.
         build_instrument,
         create_configured_measurement,
     )
-    from tui_editors import ConfirmRemove, InstrumentEditor, MeasurementEditor
+    from tui_editors import (
+        ConfirmQuit,
+        ConfirmRemove,
+        InstrumentEditor,
+        MeasurementEditor,
+    )
 
 
 logger = logging.getLogger(__name__)
@@ -1274,6 +1284,28 @@ class ServerDashboard(App[None]):
             action()
 
     def action_quit(self) -> None:
+        if self._has_active_acquisition():
+            self.push_screen(ConfirmQuit(), self._finish_quit_if_confirmed)
+            return
+        self._finish_quit()
+
+    def _has_active_acquisition(self) -> bool:
+        for instrument in self.instruments:
+            if instrument.status_snapshot().paused:
+                continue
+            if any(
+                measurement.get("is_measuring", False)
+                and not measurement.get("paused", False)
+                for measurement in instrument.measurements.values()
+            ):
+                return True
+        return False
+
+    def _finish_quit_if_confirmed(self, confirmed: bool) -> None:
+        if confirmed:
+            self._finish_quit()
+
+    def _finish_quit(self) -> None:
         self._loading_cancelled.set()
         self.exit()
 

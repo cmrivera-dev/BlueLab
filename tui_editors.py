@@ -22,13 +22,17 @@ else:
 
 
 EDITOR_CSS = """
-#editor-dialog {
+#editor-dialog, #confirmation-dialog {
     width: 68;
     max-width: 90%;
     height: auto;
     padding: 1 2;
     border: heavy #58a6ff;
     background: #161b22;
+}
+
+#confirmation-dialog {
+    width: 60;
 }
 
 .editor-title {
@@ -242,23 +246,67 @@ class MeasurementEditor(EditorScreen):
         self.save()
 
 
-class ConfirmRemove(EditorScreen):
+class ConfirmationDialog(EditorScreen):
+    """Reusable floating confirmation with an optional keyboard shortcut."""
+
     cancel_result = False
 
-    def __init__(self, description: str):
+    def __init__(
+        self,
+        title: str,
+        message: str,
+        *,
+        confirm_label: str,
+        confirm_shortcut: str | None = None,
+        confirm_id: str = "confirm",
+    ) -> None:
         super().__init__()
-        self.description = description
+        self.title = title
+        self.message = message
+        self.confirm_label = confirm_label
+        self.confirm_shortcut = confirm_shortcut
+        self.confirm_id = confirm_id
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="editor-dialog"):
-            yield Static("Remove entry", classes="editor-title")
-            yield Static(f"Remove {self.description}? This cannot be undone.")
-            yield Static("", id="editor-error", classes="editor-error")
+        confirm_text = self.confirm_label
+        if self.confirm_shortcut:
+            confirm_text += f" ({self.confirm_shortcut})"
+        with Vertical(id="confirmation-dialog"):
+            yield Static(self.title, classes="editor-title")
+            yield Static(self.message)
             with Horizontal(classes="editor-actions"):
-                yield Button("Cancel", id="cancel")
-                yield Button("Remove", id="remove", variant="error")
+                yield Button("Cancel (Esc)", id="cancel")
+                yield Button(confirm_text, id=self.confirm_id, variant="error")
 
-    @on(Button.Pressed, "#remove")
-    def confirm_remove(self, event: Button.Pressed) -> None:
-        event.stop()
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == self.confirm_id:
+            event.stop()
+            self.action_confirm()
+
+    def action_confirm(self) -> None:
         self.dismiss_once(True)
+
+
+class ConfirmRemove(ConfirmationDialog):
+    def __init__(self, description: str):
+        super().__init__(
+            "Remove entry",
+            f"Remove {description}? This cannot be undone.",
+            confirm_label="Remove",
+            confirm_id="remove",
+        )
+
+
+class ConfirmQuit(ConfirmationDialog):
+    BINDINGS = [
+        ("escape", "cancel", "Cancel"),
+        ("q", "confirm", "Quit"),
+    ]
+
+    def __init__(self):
+        super().__init__(
+            "Quit BlueLab?",
+            "Measurements are still running. Quit and stop the acquisition?",
+            confirm_label="Quit",
+            confirm_shortcut="q",
+        )
