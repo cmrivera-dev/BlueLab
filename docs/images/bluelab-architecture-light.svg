@@ -7,7 +7,7 @@
    width="477.73331"
    height="596.32001"
    viewBox="0 0 477.7333 596.32001"
-   sodipodi:docname="bluelab-architecture.svg"
+   sodipodi:docname="bluelab-architecture-light.svg"
    inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
@@ -551,13 +551,13 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      showgrid="false"
-     inkscape:zoom="0.66822951"
-     inkscape:cx="132.43953"
-     inkscape:cy="410.03876"
-     inkscape:window-width="952"
-     inkscape:window-height="462"
-     inkscape:window-x="956"
-     inkscape:window-y="543"
+     inkscape:zoom="0.94501924"
+     inkscape:cx="164.01783"
+     inkscape:cy="307.93024"
+     inkscape:window-width="1912"
+     inkscape:window-height="962"
+     inkscape:window-x="-4"
+     inkscape:window-y="43"
      inkscape:window-maximized="0"
      inkscape:current-layer="g1">
     <inkscape:page
@@ -1063,12 +1063,13 @@
        style="fill:#ff9500;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:1.33333"
        id="path107" />
     <path
-       d="m 204.97199,430.10401 h 190.08 v -20 h -190.08 z"
+       d="m 215.43688,428.46997 h 190.08 v -20 h -190.08 z"
        style="fill:#ffffff;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:1.33333"
        id="path108" />
     <g
        clip-path="url(#clipPath66)"
-       id="g108">
+       id="g108"
+       transform="translate(10.464882,-1.6340347)">
       <text
          xml:space="preserve"
          transform="matrix(1.3333333,0,0,1.3333333,217.10533,424.89067)"
