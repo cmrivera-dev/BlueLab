@@ -132,11 +132,20 @@ class InstrumentEditor(EditorScreen):
                 value=current.driver if current else next(iter(DRIVERS)),
                 allow_blank=False,
                 id="driver",
+                compact=True,
             )
             yield Static("Unique name", classes="field-label")
-            yield Input(value=current.name if current else "", id="name")
+            yield Input(
+                value=current.name if current else "",
+                id="name",
+                compact=True,
+            )
             yield Static("Hardware address", classes="field-label")
-            yield Input(value=current.address if current else "", id="address")
+            yield Input(
+                value=current.address if current else "",
+                id="address",
+                compact=True,
+            )
             yield Static("", id="editor-error", classes="editor-error")
             with Horizontal(classes="editor-actions"):
                 yield Button("Cancel", id="cancel")
@@ -190,16 +199,29 @@ class MeasurementEditor(EditorScreen):
                 classes="editor-title",
             )
             yield Static("Unique name", classes="field-label")
-            yield Input(value=current.name if current else "", id="name")
+            yield Input(
+                value=current.name if current else "",
+                id="name",
+                compact=True,
+            )
             yield Static("Instrument query", classes="field-label")
-            yield Input(value=current.query if current else "", id="query")
+            yield Input(
+                value=current.query if current else "",
+                id="query",
+                compact=True,
+            )
             yield Static("Interval in seconds", classes="field-label")
             yield Input(
                 value=str(current.refresh_rate if current else 1.0),
                 id="refresh-rate",
+                compact=True,
             )
             yield Static("InfluxDB bucket", classes="field-label")
-            yield Input(value=current.bucket if current else "Main", id="bucket")
+            yield Input(
+                value=current.bucket if current else "Main",
+                id="bucket",
+                compact=True,
+            )
             yield Static("", id="editor-error", classes="editor-error")
             with Horizontal(classes="editor-actions"):
                 yield Button("Cancel", id="cancel")
