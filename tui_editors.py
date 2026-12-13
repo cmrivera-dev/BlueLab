@@ -22,16 +22,12 @@ else:
 
 
 EDITOR_CSS = """
-EditorScreen {
-    align: center middle;
-    background: #000000 55%;
-}
-
 #editor-dialog {
     width: 68;
+    max-width: 90%;
     height: auto;
     padding: 1 2;
-    border: solid #58a6ff;
+    border: heavy #58a6ff;
     background: #161b22;
 }
 
@@ -75,6 +71,11 @@ class EditorScreen(ModalScreen):
 
     def __init__(self) -> None:
         super().__init__()
+        # Inline screen styles must outrank the dashboard's global ``Screen``
+        # rule so the underlying interface remains visible through the modal.
+        self.styles.align_horizontal = "center"
+        self.styles.align_vertical = "middle"
+        self.styles.background = "#010409 72%"
         self._dismiss_started = False
 
     def dismiss_once(self, result) -> None:
