@@ -296,9 +296,10 @@ class ServerDashboard(App[None]):
     }
 
     Button {
-        width: 12;
+        width: auto;
         min-width: 0;
         height: 1;
+        line-pad: 1;
         margin: 0 1 0 0;
         border: none;
         background: #30363d;
@@ -320,10 +321,6 @@ class ServerDashboard(App[None]):
         background: #161b22;
         color: #484f58;
         text-style: none;
-    }
-
-    #reconnect {
-        width: 16;
     }
 
     """
