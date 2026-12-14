@@ -26,7 +26,12 @@ class VISAInstrument(Instrument):
             if self.rm is None:
                 self.rm = visa.ResourceManager()
             self.inst = self.rm.open_resource(self.id)
-            identity = " ".join(self.inst.query("*IDN?").split(",")[:2])
+            self.device_identity = self.inst.query("*IDN?").strip()
+            identity = " ".join(
+                part.strip()
+                for part in self.device_identity.split(",")[:2]
+                if part.strip()
+            )
             logger.info(
                 "Connected to %s (%s)",
                 identity,
@@ -61,6 +66,7 @@ class VISAInstrument(Instrument):
         if self.inst is None:
             raise ConnectionError(f"{self.name} is not connected")
         identity = self.inst.query("*IDN?").strip()
+        self.device_identity = identity
         self.mark_online()
         return identity
 

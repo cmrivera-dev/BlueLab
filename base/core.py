@@ -49,6 +49,7 @@ class Instrument(ABC):
     def __init__(self, name, id):
         self.name = name
         self.id = id
+        self.device_identity = None
         self.measurements = {}  # Dictionary to hold threads for each measurement
         self.lock = threading.Lock()
         self._status_lock = threading.Lock()

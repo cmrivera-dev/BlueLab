@@ -108,6 +108,14 @@ def instrument_type_name(instrument: Instrument) -> str:
     return type(instrument).__name__
 
 
+def instrument_device_name(instrument: Instrument) -> str | None:
+    identity = getattr(instrument, "device_identity", None)
+    if not identity:
+        return None
+    parts = [part.strip() for part in identity.split(",")[:2]]
+    return " ".join(part for part in parts if part) or identity
+
+
 def measurement_state(measurement: dict) -> str:
     if measurement.get("paused", False):
         return "paused"
@@ -765,19 +773,16 @@ class ServerDashboard(App[None]):
             id(instrument),
             activity_age(snapshot.last_activity),
         )
-        definition = (
-            self.configuration.definition_for(instrument)
-            if self.configuration is not None
-            else None
-        )
-        source = "server.toml" if definition is not None else "Python"
+        device = instrument_device_name(instrument)
+        instrument_heading = f"Instrument: {instrument.name}"
+        if device is not None:
+            instrument_heading += f" | Device: {device}"
         measurement = self._selected_measurement()
         if self._active_pane == "measurement" and measurement is None:
             pause_button.disabled = True
             pause_button.label = "Pause (p)"
             detail.update(
-                f"Instrument: {instrument.name} | Source: {source}\n"
-                "No measurement selected."
+                f"{instrument_heading}\nNo measurement selected."
             )
             return
         if self._active_pane == "measurement" and measurement is not None:
@@ -788,7 +793,7 @@ class ServerDashboard(App[None]):
             pause_button.disabled = False
             pause_button.label = "Resume (p)" if state == "paused" else "Pause (p)"
             detail.update(
-                f"Instrument: {instrument.name} | Source: {source}\n"
+                f"{instrument_heading}\n"
                 f"Measurement: {measurement['measurement']} | State: {state}\n"
                 f"Query: {measurement.get('query', '')}\n"
                 f"Interval: {measurement.get('refresh_rate', 1):g} s | "
@@ -798,10 +803,11 @@ class ServerDashboard(App[None]):
             return
         pause_button.disabled = False
         pause_button.label = "Resume (p)" if snapshot.paused else "Pause (p)"
-        details = (
-            f"Name: {instrument.name} | Type: {instrument_type_name(instrument)} | "
-            f"Source: {source}\n"
-            f"Address: {instrument.id or '—'}\n"
+        details = f"Name: {instrument.name} | Type: {instrument_type_name(instrument)}"
+        if device is not None:
+            details += f" | Device: {device}"
+        details += (
+            f"\nAddress: {instrument.id or '—'}\n"
             f"State: {displayed_state(snapshot.state)} | Last seen: {last_seen} | "
             f"Reconnect attempts: {snapshot.reconnect_attempts}/"
             f"{snapshot.max_reconnect_attempts}"
