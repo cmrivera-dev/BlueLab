@@ -150,7 +150,7 @@ The dashboard provides the following keyboard controls:
 | `s` | Open server settings |
 | `q` | Close the dashboard |
 
-When adding an instrument, specify its unique name, hardware address, and driver. Measurements are defined by their query, acquisition interval, and InfluxDB bucket, together with any optional processing or driver-specific settings. Press `s` to change the default bucket suggested for new measurements and the IANA timezone used for explicit measurement timestamps; dashboard settings are saved under `[settings]` in `server.toml`.
+When adding an instrument, specify its unique name, hardware address, and driver. Measurements are defined by their query, acquisition interval, and InfluxDB bucket, together with any optional processing or driver-specific settings. Press `s` to change the default bucket suggested for new measurements, the IANA timezone used for explicit measurement timestamps, and whether paused acquisitions remain paused after restarting. Dashboard settings are saved in `server.toml`; remembered runtime state is maintained separately in `server.state.json`.
 
 Automatic retry stops after five failures, while idle connection checks run once per minute.
 

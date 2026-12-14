@@ -21,6 +21,8 @@ class ConstantDatalog(Instrument):
         conv_function=None,
         create_ts=False,
         save_not_converted=False,
+        timestamp_timezone="Europe/Paris",
+        start_paused=False,
     ):
         super().create_measurement(
             measurement_name,
@@ -30,6 +32,8 @@ class ConstantDatalog(Instrument):
             conv_function,
             create_ts,
             save_not_converted,
+            timestamp_timezone,
+            start_paused,
         )
         self.measurements[measurement_name]["constant"] = 0.0
 
@@ -45,6 +49,9 @@ class ConstantDatalog(Instrument):
     ):
         while self.measurements[measurement_name]["is_measuring"]:
             if not self._pause_event.wait(timeout=0.2):
+                continue
+            if self.measurements[measurement_name]["paused"]:
+                self.measurements[measurement_name]["stop_event"].wait(timeout=0.2)
                 continue
             try:
                 if self.measurements[measurement_name].get("stop_event"):

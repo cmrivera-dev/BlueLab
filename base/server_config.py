@@ -5,9 +5,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from importlib import import_module
+import json
 import logging
 import os
 from pathlib import Path
@@ -158,6 +159,7 @@ class InfluxDBSettings:
 class ServerSettings:
     default_bucket: str = "Main"
     timestamp_timezone: str = "Europe/Paris"
+    remember_paused_state: bool = True
 
     def __post_init__(self) -> None:
         if not self.default_bucket.strip():
@@ -238,6 +240,8 @@ def create_configured_measurement(
     instrument: Instrument,
     definition: MeasurementDefinition,
     timestamp_timezone: str = "Europe/Paris",
+    *,
+    start_paused: bool = False,
 ) -> None:
     conversion = None
     if definition.conversion is not None:
@@ -254,6 +258,7 @@ def create_configured_measurement(
         create_ts=definition.create_timestamp,
         save_not_converted=definition.save_raw,
         timestamp_timezone=timestamp_timezone,
+        start_paused=start_paused,
     )
     instrument.measurements[definition.name]["conversion_type"] = (
         definition.conversion.kind if definition.conversion else None
@@ -263,6 +268,9 @@ def create_configured_measurement(
 def build_instrument(
     definition: InstrumentDefinition,
     timestamp_timezone: str = "Europe/Paris",
+    *,
+    start_paused: bool = False,
+    paused_measurements: Collection[str] = (),
 ) -> Instrument:
     spec = DRIVERS.get(definition.driver)
     if spec is None:
@@ -291,6 +299,8 @@ def build_instrument(
             **constructor_arguments,
         )
         instrument.configured_driver = definition.driver
+        if start_paused:
+            instrument.pause()
         configure_arguments = {
             key: definition.settings[key]
             for key in spec.configure_settings
@@ -303,6 +313,7 @@ def build_instrument(
                 instrument,
                 measurement,
                 timestamp_timezone,
+                start_paused=measurement.name in paused_measurements,
             )
         return instrument
     except Exception as error:
@@ -337,6 +348,8 @@ class ServerConfiguration:
             ) from error
         self._tomlkit = tomlkit
         self.path = Path(path)
+        self.state_path = self.path.with_suffix(".state.json")
+        self._paused_state: dict[str, Any] = {}
         self.external_control_address = "tcp://*:8087"
         self.influxdb: InfluxDBSettings | None = None
         self.settings = ServerSettings()
@@ -350,6 +363,7 @@ class ServerConfiguration:
             )
             self._document.add(tomlkit.nl())
         self._load()
+        self._load_paused_state()
 
     def _load(self) -> None:
         if self.path.exists():
@@ -364,6 +378,7 @@ class ServerConfiguration:
             timestamp_timezone=str(
                 settings.get("timestamp_timezone", "Europe/Paris")
             ),
+            remember_paused_state=bool(settings.get("remember_paused_state", True)),
         )
         influxdb = self._document.get("influxdb")
         if influxdb is not None:
@@ -468,9 +483,71 @@ class ServerConfiguration:
 
     def load_instruments(self) -> list[Instrument]:
         return [
-            build_instrument(definition, self.settings.timestamp_timezone)
+            build_instrument(
+                definition,
+                self.settings.timestamp_timezone,
+                start_paused=self.instrument_starts_paused(definition.name),
+                paused_measurements=self.paused_measurements_for(definition.name),
+            )
             for definition in self.definitions
         ]
+
+    def _load_paused_state(self) -> None:
+        if not self.state_path.exists():
+            return
+        try:
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            logger.warning("Could not read %s: %s", self.state_path, error)
+            return
+        instruments = data.get("instruments", {}) if isinstance(data, dict) else {}
+        if isinstance(instruments, dict):
+            self._paused_state = instruments
+
+    def instrument_starts_paused(self, name: str) -> bool:
+        state = self._paused_state.get(name, {})
+        return (
+            self.settings.remember_paused_state
+            and isinstance(state, dict)
+            and state.get("paused") is True
+        )
+
+    def paused_measurements_for(self, instrument_name: str) -> set[str]:
+        if not self.settings.remember_paused_state:
+            return set()
+        state = self._paused_state.get(instrument_name, {})
+        measurements = state.get("measurements", {}) if isinstance(state, dict) else {}
+        if not isinstance(measurements, dict):
+            return set()
+        return {name for name, paused in measurements.items() if paused is True}
+
+    def save_paused_state(self, instruments: Collection[Instrument]) -> None:
+        managed_names = {definition.name for definition in self.definitions}
+        entries = {}
+        if self.settings.remember_paused_state:
+            for instrument in instruments:
+                if instrument.name not in managed_names:
+                    continue
+                measurements = {
+                    name: True
+                    for name, measurement in instrument.measurements.items()
+                    if measurement.get("paused", False)
+                }
+                paused = instrument.status_snapshot().paused
+                if paused or measurements:
+                    entries[instrument.name] = {
+                        "paused": paused,
+                        "measurements": measurements,
+                    }
+        self._paused_state = entries
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps({"instruments": entries}, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        temporary.replace(self.state_path)
 
     def definition_for(self, instrument: Instrument) -> InstrumentDefinition | None:
         return next(
@@ -604,6 +681,7 @@ class ServerConfiguration:
             settings = self._tomlkit.table()
         settings["default_bucket"] = self.settings.default_bucket
         settings["timestamp_timezone"] = self.settings.timestamp_timezone
+        settings["remember_paused_state"] = self.settings.remember_paused_state
         self._document["settings"] = settings
         if self.influxdb is not None:
             influxdb = self._tomlkit.table()

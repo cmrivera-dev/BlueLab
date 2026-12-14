@@ -215,6 +215,7 @@ class Instrument(ABC):
         create_ts=False,
         save_not_converted=False,
         timestamp_timezone="Europe/Paris",
+        start_paused=False,
     ):
         if refresh_rate < 0:
             raise ValueError("refresh_rate must be zero or greater")
@@ -242,7 +243,7 @@ class Instrument(ABC):
             "measurement": measurement_name,
             "thread": measurement_thread,
             "is_measuring": True,  # To control the loop in _measurement_loop
-            "paused": False,
+            "paused": bool(start_paused),
             "stop_event": stop_event,
             "query": query,
             "refresh_rate": refresh_rate,

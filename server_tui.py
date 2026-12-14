@@ -469,6 +469,12 @@ class ServerDashboard(App[None]):
                     instrument = build_instrument(
                         definition,
                         self.configuration.settings.timestamp_timezone,
+                        start_paused=self.configuration.instrument_starts_paused(
+                            definition.name
+                        ),
+                        paused_measurements=self.configuration.paused_measurements_for(
+                            definition.name
+                        ),
                     )
                     if self._loading_cancelled.is_set():
                         for name in list(instrument.measurements):
@@ -1139,9 +1145,11 @@ class ServerDashboard(App[None]):
             for instrument in self.instruments:
                 if self.configuration.definition_for(instrument) is not None:
                     instrument.set_timestamp_timezone(settings.timestamp_timezone)
+        self._save_paused_state()
         self.notify(
             f"Default bucket: {settings.default_bucket} | "
-            f"Timestamp timezone: {settings.timestamp_timezone}"
+            f"Timestamp timezone: {settings.timestamp_timezone} | "
+            f"Remember paused: {'on' if settings.remember_paused_state else 'off'}"
         )
 
     def _add_instrument(self, definition: InstrumentDefinition | None) -> None:
@@ -1165,6 +1173,12 @@ class ServerDashboard(App[None]):
     ) -> None:
         if replacement is None or self.configuration is None:
             return
+        was_paused = instrument.status_snapshot().paused
+        paused_measurements = {
+            name
+            for name, measurement in instrument.measurements.items()
+            if measurement.get("paused", False)
+        }
 
         def replace() -> Instrument:
             self.configuration.replace_instrument(
@@ -1175,6 +1189,8 @@ class ServerDashboard(App[None]):
             return build_instrument(
                 replacement,
                 self.configuration.settings.timestamp_timezone,
+                start_paused=was_paused,
+                paused_measurements=paused_measurements,
             )
 
         self._run_configuration_change(
@@ -1195,6 +1211,7 @@ class ServerDashboard(App[None]):
         self._measurement_instrument_id = None
         self._rebuild_instrument_table()
         self._sync_measurement_table(force=True)
+        self._save_paused_state()
         self.notify(f"Updated {replacement.name}")
 
     def _remove_instrument(self, instrument: Instrument) -> None:
@@ -1213,6 +1230,7 @@ class ServerDashboard(App[None]):
         self._measurement_instrument_id = None
         self._rebuild_instrument_table()
         self._sync_measurement_table(force=True)
+        self._save_paused_state()
         self.notify(f"Removed {instrument.name}")
 
     @staticmethod
@@ -1251,6 +1269,9 @@ class ServerDashboard(App[None]):
     ) -> None:
         if replacement is None or self.configuration is None:
             return
+        was_paused = bool(
+            instrument.measurements.get(current_name, {}).get("paused", False)
+        )
 
         def replace() -> MeasurementDefinition:
             self.configuration.replace_measurement(
@@ -1263,6 +1284,7 @@ class ServerDashboard(App[None]):
                 instrument,
                 replacement,
                 self.configuration.settings.timestamp_timezone,
+                start_paused=was_paused,
             )
             return replacement
 
@@ -1281,6 +1303,7 @@ class ServerDashboard(App[None]):
 
     def _finish_measurement_change(self, result) -> None:
         self._sync_measurement_table(force=True)
+        self._save_paused_state()
         self.notify(
             f"Updated measurement configuration: {getattr(result, 'name', result)}"
         )
@@ -1320,11 +1343,22 @@ class ServerDashboard(App[None]):
                 instrument.resume_measurement(name)
             else:
                 instrument.pause_measurement(name)
+            self._save_paused_state()
             return
         if instrument.status_snapshot().paused:
             instrument.resume()
         else:
             instrument.pause()
+        self._save_paused_state()
+
+    def _save_paused_state(self) -> None:
+        if self.configuration is None:
+            return
+        try:
+            self.configuration.save_paused_state(self.instruments)
+        except OSError as error:
+            logger.exception("Could not save paused state")
+            self.notify(str(error), severity="error")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         actions = {

@@ -6,6 +6,7 @@ external_control_address = "tcp://*:8087"
 [settings]
 default_bucket = "Main"
 timestamp_timezone = "Europe/Paris"
+remember_paused_state = true
 
 [influxdb]
 url = "http://localhost:8086"

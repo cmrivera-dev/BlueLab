@@ -11,7 +11,7 @@ from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Select, Static
+from textual.widgets import Button, Checkbox, Input, Select, Static
 
 if __package__:
     from .base.server_config import (
@@ -60,6 +60,10 @@ EDITOR_CSS = """
     height: 1;
     color: #6e7681;
     text-style: italic;
+}
+
+#remember-paused-state {
+    margin-top: 1;
 }
 
 .editor-error {
@@ -318,6 +322,12 @@ class SettingsEditor(EditorScreen):
                 compact=True,
             )
             yield Static("Open, then type a city to search.", id="timezone-hint")
+            yield Checkbox(
+                "Restore paused instruments and measurements on startup",
+                value=self.current.remember_paused_state,
+                id="remember-paused-state",
+                compact=True,
+            )
             yield Static("", id="editor-error", classes="editor-error")
             with Horizontal(classes="editor-actions"):
                 yield Button("Cancel", id="cancel")
@@ -340,6 +350,10 @@ class SettingsEditor(EditorScreen):
             settings = ServerSettings(
                 default_bucket=default_bucket,
                 timestamp_timezone=timestamp_timezone,
+                remember_paused_state=self.query_one(
+                    "#remember-paused-state",
+                    Checkbox,
+                ).value,
             )
         except ValueError as error:
             self.show_error(str(error))
