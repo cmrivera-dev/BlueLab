@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from zoneinfo import available_timezones
+
 from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
@@ -16,9 +18,15 @@ if __package__:
         DRIVERS,
         InstrumentDefinition,
         MeasurementDefinition,
+        ServerSettings,
     )
 else:
-    from base.server_config import DRIVERS, InstrumentDefinition, MeasurementDefinition
+    from base.server_config import (
+        DRIVERS,
+        InstrumentDefinition,
+        MeasurementDefinition,
+        ServerSettings,
+    )
 
 
 EDITOR_CSS = """
@@ -46,6 +54,12 @@ EDITOR_CSS = """
     height: 1;
     margin-top: 1;
     color: #8b949e;
+}
+
+#timezone-hint {
+    height: 1;
+    color: #6e7681;
+    text-style: italic;
 }
 
 .editor-error {
@@ -187,9 +201,15 @@ class InstrumentEditor(EditorScreen):
 
 
 class MeasurementEditor(EditorScreen):
-    def __init__(self, current: MeasurementDefinition | None = None):
+    def __init__(
+        self,
+        current: MeasurementDefinition | None = None,
+        *,
+        default_bucket: str = "Main",
+    ):
         super().__init__()
         self.current = current
+        self.default_bucket = default_bucket
 
     def compose(self) -> ComposeResult:
         current = self.current
@@ -218,7 +238,7 @@ class MeasurementEditor(EditorScreen):
             )
             yield Static("InfluxDB bucket", classes="field-label")
             yield Input(
-                value=current.bucket if current else "Main",
+                value=current.bucket if current else self.default_bucket,
                 id="bucket",
                 compact=True,
             )
@@ -266,6 +286,69 @@ class MeasurementEditor(EditorScreen):
     @on(Input.Submitted, "#bucket")
     def submit_bucket(self) -> None:
         self.save()
+
+
+class SettingsEditor(EditorScreen):
+    def __init__(self, current: ServerSettings):
+        super().__init__()
+        self.current = current
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="editor-dialog"):
+            yield Static("Settings", classes="editor-title")
+            yield Static(
+                "Default bucket for new measurements",
+                classes="field-label",
+            )
+            yield Input(
+                value=self.current.default_bucket,
+                id="default-bucket",
+                compact=True,
+            )
+            yield Static("Timestamp timezone", classes="field-label")
+            yield Select(
+                [
+                    (timezone, timezone)
+                    for timezone in sorted(available_timezones())
+                ],
+                value=self.current.timestamp_timezone,
+                allow_blank=False,
+                type_to_search=True,
+                id="timestamp-timezone",
+                compact=True,
+            )
+            yield Static("Open, then type a city to search.", id="timezone-hint")
+            yield Static("", id="editor-error", classes="editor-error")
+            with Horizontal(classes="editor-actions"):
+                yield Button("Cancel", id="cancel")
+                yield Button("Save", id="save", variant="primary")
+
+    @on(Button.Pressed, "#save")
+    def save(self) -> None:
+        default_bucket = self.query_one("#default-bucket", Input).value.strip()
+        timestamp_timezone = self.query_one(
+            "#timestamp-timezone",
+            Select,
+        ).value
+        if not default_bucket:
+            self.show_error("Default bucket is required.")
+            return
+        if not isinstance(timestamp_timezone, str):
+            self.show_error("Select a timestamp timezone.")
+            return
+        try:
+            settings = ServerSettings(
+                default_bucket=default_bucket,
+                timestamp_timezone=timestamp_timezone,
+            )
+        except ValueError as error:
+            self.show_error(str(error))
+            return
+        self.dismiss_once(settings)
+
+    @on(Input.Submitted, "#default-bucket")
+    def submit_default_bucket(self) -> None:
+        self.query_one("#timestamp-timezone", Select).focus()
 
 
 class ConfirmationDialog(EditorScreen):

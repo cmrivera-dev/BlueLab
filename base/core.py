@@ -214,11 +214,13 @@ class Instrument(ABC):
         conv_function=None,
         create_ts=False,
         save_not_converted=False,
+        timestamp_timezone="Europe/Paris",
     ):
         if refresh_rate < 0:
             raise ValueError("refresh_rate must be zero or greater")
         if measurement_name in self.measurements:
             raise ValueError(f"Measurement already exists: {measurement_name}")
+        timestamp_zone = ZoneInfo(timestamp_timezone) if create_ts else None
         # Define a new measurement thread with a unique name
         stop_event = threading.Event()
         measurement_thread = threading.Thread(
@@ -246,6 +248,8 @@ class Instrument(ABC):
             "refresh_rate": refresh_rate,
             "bucket": bucket,
             "has_conversion": conv_function is not None,
+            "create_timestamp": create_ts,
+            "timestamp_zone": timestamp_zone,
         }
         measurement_thread.start()
 
@@ -289,11 +293,8 @@ class Instrument(ABC):
                     conv_function(raw_value) if conv_function else raw_value
                 )
 
-                timestamp = (
-                    datetime.now().replace(tzinfo=ZoneInfo("Europe/Paris"))
-                    if create_ts
-                    else None
-                )
+                timestamp_zone = measurement.get("timestamp_zone")
+                timestamp = datetime.now(timestamp_zone) if create_ts else None
 
                 # Always save converted value (or raw if no conversion)
                 self.write_to_influxdb(
@@ -314,6 +315,13 @@ class Instrument(ABC):
                         e,
                     )
             self.measurements[measurement_name]["stop_event"].wait(refresh_rate)
+
+    def set_timestamp_timezone(self, timestamp_timezone: str) -> None:
+        """Change the timezone used by timestamped measurement loops."""
+        timestamp_zone = ZoneInfo(timestamp_timezone)
+        for measurement in list(self.measurements.values()):
+            if measurement.get("create_timestamp", False):
+                measurement["timestamp_zone"] = timestamp_zone
 
     def pause_measurement(self, measurement_name):
         """Pause one measurement loop without removing its definition."""

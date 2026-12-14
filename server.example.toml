@@ -3,6 +3,10 @@
 [server]
 external_control_address = "tcp://*:8087"
 
+[settings]
+default_bucket = "Main"
+timestamp_timezone = "Europe/Paris"
+
 [influxdb]
 url = "http://localhost:8086"
 org = "your-influxdb-organization"

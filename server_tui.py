@@ -25,6 +25,7 @@ if __package__:
         InstrumentDefinition,
         MeasurementDefinition,
         ServerConfiguration,
+        ServerSettings,
         build_instrument,
         create_configured_measurement,
     )
@@ -33,6 +34,7 @@ if __package__:
         ConfirmRemove,
         InstrumentEditor,
         MeasurementEditor,
+        SettingsEditor,
     )
 else:  # Direct execution from a cloned BlueLab directory.
     from base.core import Instrument
@@ -41,6 +43,7 @@ else:  # Direct execution from a cloned BlueLab directory.
         InstrumentDefinition,
         MeasurementDefinition,
         ServerConfiguration,
+        ServerSettings,
         build_instrument,
         create_configured_measurement,
     )
@@ -49,6 +52,7 @@ else:  # Direct execution from a cloned BlueLab directory.
         ConfirmRemove,
         InstrumentEditor,
         MeasurementEditor,
+        SettingsEditor,
     )
 
 
@@ -182,6 +186,7 @@ class ServerDashboard(App[None]):
         ("r", "reconnect", "Reconnect"),
         ("shift+r", "reconnect_all", "Reconnect all"),
         ("p", "pause", "Pause or resume"),
+        ("s", "settings", "Settings"),
         ("q", "quit", "Stop dashboard"),
     ]
     CSS = """
@@ -414,6 +419,9 @@ class ServerDashboard(App[None]):
                     "Reconnect (r)", id="reconnect", compact=True, flat=True
                 )
                 yield ActionButton("Pause (p)", id="pause", compact=True, flat=True)
+                yield ActionButton(
+                    "Settings (s)", id="settings", compact=True, flat=True
+                )
                 yield ActionButton("Close (q)", id="close", compact=True, flat=True)
 
     def on_mount(self) -> None:
@@ -458,7 +466,10 @@ class ServerDashboard(App[None]):
                         index,
                         len(definitions),
                     )
-                    instrument = build_instrument(definition)
+                    instrument = build_instrument(
+                        definition,
+                        self.configuration.settings.timestamp_timezone,
+                    )
                     if self._loading_cancelled.is_set():
                         for name in list(instrument.measurements):
                             instrument.stop_measurement(name)
@@ -801,6 +812,7 @@ class ServerDashboard(App[None]):
                 "#remove-entry",
                 "#reconnect",
                 "#pause",
+                "#settings",
             ):
                 self.query_one(button_id, Button).disabled = True
             return
@@ -820,6 +832,7 @@ class ServerDashboard(App[None]):
         self.query_one("#add-entry", Button).disabled = not can_add
         self.query_one("#edit-entry", Button).disabled = not can_modify
         self.query_one("#remove-entry", Button).disabled = not can_modify
+        self.query_one("#settings", Button).disabled = self.configuration is None
 
     def _update_runtime_status(self, *, refresh_activity_ages: bool) -> None:
         states = [instrument.status_snapshot().state for instrument in self.instruments]
@@ -988,9 +1001,26 @@ class ServerDashboard(App[None]):
                 severity="warning",
             )
             return
+        settings = getattr(self.configuration, "settings", ServerSettings())
         self.push_screen(
-            MeasurementEditor(),
+            MeasurementEditor(
+                default_bucket=settings.default_bucket,
+            ),
             lambda result: self._add_measurement(instrument, result),
+        )
+
+    def action_settings(self) -> None:
+        if self._loading:
+            return
+        if self.configuration is None:
+            self.notify(
+                "Python-defined servers do not have TOML-backed settings.",
+                severity="warning",
+            )
+            return
+        self.push_screen(
+            SettingsEditor(self.configuration.settings),
+            self._replace_settings,
         )
 
     def action_edit_entry(self) -> None:
@@ -1096,6 +1126,24 @@ class ServerDashboard(App[None]):
             daemon=True,
         ).start()
 
+    def _replace_settings(self, settings: ServerSettings | None) -> None:
+        if settings is None or self.configuration is None:
+            return
+        self._run_configuration_change(
+            lambda: self.configuration.replace_settings(settings),
+            self._finish_settings_change,
+        )
+
+    def _finish_settings_change(self, settings: ServerSettings) -> None:
+        if self.configuration is not None:
+            for instrument in self.instruments:
+                if self.configuration.definition_for(instrument) is not None:
+                    instrument.set_timestamp_timezone(settings.timestamp_timezone)
+        self.notify(
+            f"Default bucket: {settings.default_bucket} | "
+            f"Timestamp timezone: {settings.timestamp_timezone}"
+        )
+
     def _add_instrument(self, definition: InstrumentDefinition | None) -> None:
         if definition is None or self.configuration is None:
             return
@@ -1124,7 +1172,10 @@ class ServerDashboard(App[None]):
                 replacement,
             )
             self._stop_instrument(instrument)
-            return build_instrument(replacement)
+            return build_instrument(
+                replacement,
+                self.configuration.settings.timestamp_timezone,
+            )
 
         self._run_configuration_change(
             replace,
@@ -1183,7 +1234,11 @@ class ServerDashboard(App[None]):
 
         def add() -> MeasurementDefinition:
             self.configuration.add_measurement(instrument.name, definition)
-            create_configured_measurement(instrument, definition)
+            create_configured_measurement(
+                instrument,
+                definition,
+                self.configuration.settings.timestamp_timezone,
+            )
             return definition
 
         self._run_configuration_change(add, self._finish_measurement_change)
@@ -1204,7 +1259,11 @@ class ServerDashboard(App[None]):
                 replacement,
             )
             instrument.stop_measurement(current_name)
-            create_configured_measurement(instrument, replacement)
+            create_configured_measurement(
+                instrument,
+                replacement,
+                self.configuration.settings.timestamp_timezone,
+            )
             return replacement
 
         self._run_configuration_change(replace, self._finish_measurement_change)
@@ -1274,6 +1333,7 @@ class ServerDashboard(App[None]):
             "remove-entry": self.action_remove_entry,
             "reconnect": self.action_reconnect,
             "pause": self.action_pause,
+            "settings": self.action_settings,
             "close": self.action_quit,
         }
         action = actions.get(event.button.id)

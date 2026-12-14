@@ -12,6 +12,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .conversions import build_conversion
 from .core import Instrument
@@ -153,6 +154,24 @@ class InfluxDBSettings:
         )
 
 
+@dataclass(frozen=True)
+class ServerSettings:
+    default_bucket: str = "Main"
+    timestamp_timezone: str = "Europe/Paris"
+
+    def __post_init__(self) -> None:
+        if not self.default_bucket.strip():
+            raise ValueError("settings.default_bucket cannot be empty")
+        if not self.timestamp_timezone.strip():
+            raise ValueError("settings.timestamp_timezone cannot be empty")
+        try:
+            ZoneInfo(self.timestamp_timezone)
+        except ZoneInfoNotFoundError as error:
+            raise ValueError(
+                f"Unknown timestamp timezone: {self.timestamp_timezone}"
+            ) from error
+
+
 @dataclass
 class MeasurementDefinition:
     name: str
@@ -176,7 +195,12 @@ class InstrumentDefinition:
 class UnavailableInstrument(Instrument):
     """Keep an invalid TOML entry visible instead of aborting the server."""
 
-    def __init__(self, definition: InstrumentDefinition, error: Exception):
+    def __init__(
+        self,
+        definition: InstrumentDefinition,
+        error: Exception,
+        timestamp_timezone: str = "Europe/Paris",
+    ):
         super().__init__(definition.name, definition.address)
         self.configured_driver = definition.driver
         self.mark_offline(error)
@@ -192,6 +216,12 @@ class UnavailableInstrument(Instrument):
                 "refresh_rate": measurement.refresh_rate,
                 "bucket": measurement.bucket,
                 "has_conversion": False,
+                "create_timestamp": measurement.create_timestamp,
+                "timestamp_zone": (
+                    ZoneInfo(timestamp_timezone)
+                    if measurement.create_timestamp
+                    else None
+                ),
                 "conversion_type": (
                     measurement.conversion.kind if measurement.conversion else None
                 ),
@@ -207,6 +237,7 @@ class UnavailableInstrument(Instrument):
 def create_configured_measurement(
     instrument: Instrument,
     definition: MeasurementDefinition,
+    timestamp_timezone: str = "Europe/Paris",
 ) -> None:
     conversion = None
     if definition.conversion is not None:
@@ -222,17 +253,21 @@ def create_configured_measurement(
         conv_function=conversion,
         create_ts=definition.create_timestamp,
         save_not_converted=definition.save_raw,
+        timestamp_timezone=timestamp_timezone,
     )
     instrument.measurements[definition.name]["conversion_type"] = (
         definition.conversion.kind if definition.conversion else None
     )
 
 
-def build_instrument(definition: InstrumentDefinition) -> Instrument:
+def build_instrument(
+    definition: InstrumentDefinition,
+    timestamp_timezone: str = "Europe/Paris",
+) -> Instrument:
     spec = DRIVERS.get(definition.driver)
     if spec is None:
         error = ValueError(f"Unknown driver: {definition.driver}")
-        return UnavailableInstrument(definition, error)
+        return UnavailableInstrument(definition, error, timestamp_timezone)
 
     instrument = None
     try:
@@ -264,7 +299,11 @@ def build_instrument(definition: InstrumentDefinition) -> Instrument:
         if configure_arguments:
             instrument.configure(**configure_arguments)
         for measurement in definition.measurements:
-            create_configured_measurement(instrument, measurement)
+            create_configured_measurement(
+                instrument,
+                measurement,
+                timestamp_timezone,
+            )
         return instrument
     except Exception as error:
         if instrument is not None:
@@ -282,7 +321,7 @@ def build_instrument(definition: InstrumentDefinition) -> Instrument:
             definition.name,
             definition.driver,
         )
-        return UnavailableInstrument(definition, error)
+        return UnavailableInstrument(definition, error, timestamp_timezone)
 
 
 class ServerConfiguration:
@@ -300,6 +339,7 @@ class ServerConfiguration:
         self.path = Path(path)
         self.external_control_address = "tcp://*:8087"
         self.influxdb: InfluxDBSettings | None = None
+        self.settings = ServerSettings()
         self.definitions: list[InstrumentDefinition] = []
         self._document = tomlkit.document()
         if not self.path.exists():
@@ -317,6 +357,13 @@ class ServerConfiguration:
         server = self._document.get("server", {})
         self.external_control_address = str(
             server.get("external_control_address", "tcp://*:8087")
+        )
+        settings = self._document.get("settings", {})
+        self.settings = ServerSettings(
+            default_bucket=str(settings.get("default_bucket", "Main")),
+            timestamp_timezone=str(
+                settings.get("timestamp_timezone", "Europe/Paris")
+            ),
         )
         influxdb = self._document.get("influxdb")
         if influxdb is not None:
@@ -420,7 +467,10 @@ class ServerConfiguration:
                     )
 
     def load_instruments(self) -> list[Instrument]:
-        return [build_instrument(definition) for definition in self.definitions]
+        return [
+            build_instrument(definition, self.settings.timestamp_timezone)
+            for definition in self.definitions
+        ]
 
     def definition_for(self, instrument: Instrument) -> InstrumentDefinition | None:
         return next(
@@ -441,7 +491,7 @@ class ServerConfiguration:
         except Exception:
             self.definitions.pop()
             raise
-        return build_instrument(definition)
+        return build_instrument(definition, self.settings.timestamp_timezone)
 
     def replace_instrument(
         self,
@@ -518,6 +568,17 @@ class ServerConfiguration:
             definition.measurements.insert(index, removed)
             raise
 
+    def replace_settings(self, replacement: ServerSettings) -> ServerSettings:
+        previous = self.settings
+        self.settings = replacement
+        try:
+            self._validate()
+            self.save()
+        except Exception:
+            self.settings = previous
+            raise
+        return replacement
+
     def _instrument_index(self, name: str) -> int:
         for index, definition in enumerate(self.definitions):
             if definition.name == name:
@@ -538,6 +599,12 @@ class ServerConfiguration:
         server = self._tomlkit.table()
         server["external_control_address"] = self.external_control_address
         self._document["server"] = server
+        settings = self._document.get("settings")
+        if settings is None:
+            settings = self._tomlkit.table()
+        settings["default_bucket"] = self.settings.default_bucket
+        settings["timestamp_timezone"] = self.settings.timestamp_timezone
+        self._document["settings"] = settings
         if self.influxdb is not None:
             influxdb = self._tomlkit.table()
             influxdb["url"] = self.influxdb.url

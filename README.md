@@ -147,9 +147,10 @@ The dashboard provides the following keyboard controls:
 | `p` | Pause or resume the selected instrument or measurement |
 | `r` | Reconnect the selected instrument and reset its retry counter |
 | `R` | Reconnect all offline instruments |
+| `s` | Open server settings |
 | `q` | Close the dashboard |
 
-When adding an instrument, specify its unique name, hardware address, and driver. Measurements are defined by their query, acquisition interval, and InfluxDB bucket, together with any optional processing or driver-specific settings.
+When adding an instrument, specify its unique name, hardware address, and driver. Measurements are defined by their query, acquisition interval, and InfluxDB bucket, together with any optional processing or driver-specific settings. Press `s` to change the default bucket suggested for new measurements and the IANA timezone used for explicit measurement timestamps; dashboard settings are saved under `[settings]` in `server.toml`.
 
 Automatic retry stops after five failures, while idle connection checks run once per minute.
 
