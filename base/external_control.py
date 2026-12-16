@@ -165,7 +165,7 @@ class ExternalControl:
             instrument_obj = None
             try:
                 self._set_status("online", activity=True)
-                instrument, command, value = json.loads(message)
+                instrument, command = json.loads(message)
 
                 result = "No reply"
 
@@ -188,7 +188,7 @@ class ExternalControl:
                     if "?" in command:
                         result = str(instrument_obj.read(command))
                     else:
-                        result = str(instrument_obj.write(command + value))
+                        result = str(instrument_obj.write(command))
                     instrument_obj.mark_online()
                 else:
                     result = (
