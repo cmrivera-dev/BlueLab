@@ -31,19 +31,14 @@ pyserial = ">=3.5"
 pyvisa = ">=1.14.1"
 pyvisa-py = ">=0.7.2"
 
-[feature.nidaq]
-platforms = ["win-64"]
-
-[feature.nidaq.pypi-dependencies]
+# Windows-specific hardware dependencies
+[feature.nidaq.target.win-64.pypi-dependencies]
 PyDAQmx = ">=1.4.6"
 
-[feature.kinesis]
-platforms = ["win-64"]
-
-[feature.kinesis.dependencies]
+[feature.kinesis.target.win-64.dependencies]
 pylablib = ">=1.4.3"
 
-[feature.kinesis.pypi-dependencies]
+[feature.kinesis.target.win-64.pypi-dependencies]
 pyft232 = "==0.12"
 
 [feature.pm100.pypi-dependencies]
@@ -54,6 +49,7 @@ toptica-lasersdk = ">=3.3.0"
 
 [environments]
 runtime = { features = ["runtime"], solve-group = "runtime" }
+
 # Keep optional features represented in pixi.lock without installing them for users.
 hardware-common-lock = { features = ["serial", "visa", "pm100", "toptica"], solve-group = "hardware-common" }
 hardware-windows-lock = { features = ["nidaq", "kinesis"], solve-group = "hardware-windows" }
